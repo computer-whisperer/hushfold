@@ -4627,4 +4627,47 @@ mod tests {
             assert!(g.loose.is_resting(b) && p.x < 31.8, "book {b} came to rest at {p}");
         }
     }
+
+    /// From anywhere on a flight of stairs, plenty of throws toward the well clear the
+    /// guard along its side and land on the atrium floor (regression: the guard stood
+    /// in five flat-topped boxes, up to 1.2 m over the handrail at the low end of
+    /// each, and from there almost no throw got over it).
+    #[test]
+    fn throws_from_the_stairs_reach_the_well() {
+        let mut g = Game::new(Layout::Great);
+        let mut arc = Vec::new();
+        for f in g.lib.world.stairs().to_vec() {
+            let c = (f.min + f.max) * 0.5;
+            let n = Vec2::new(-f.axis.y, f.axis.x);
+            let inward = if (c + n).length() < c.length() { n } else { -n };
+            // In the middle of the flight, and against its rail.
+            for across in [0.0, f.width() * 0.5 - 0.45] {
+                for k in 0..=40 {
+                    let along = -f.len() * 0.5 + 0.3 + (f.len() - 0.6) * k as f32 / 40.0;
+                    let p = c + f.axis * along + inward * across;
+                    g.player.pos = Vec3::new(p.x, f.height(p), p.y);
+                    g.player.yaw = libm::atan2f(inward.x, -inward.y);
+                    // Facing the well, from a little below level to well up, at a
+                    // quarter to full charge; landing on the atrium floor under it.
+                    let mut landed = 0;
+                    for pi in 0..9 {
+                        g.player.pitch = -0.2 + pi as f32 * 0.1;
+                        for ci in 1..=4 {
+                            g.toss_charge = ci as f32 / 4.0;
+                            let (from, vel) = g.toss_launch();
+                            arc.clear();
+                            let well = |q: Vec3| q.y < 0.5 && q.x.abs() < 8.5 && q.z.abs() < 8.5;
+                            landed += g.loose.predict(from, vel, &mut arc).is_some_and(well) as usize;
+                        }
+                    }
+                    // At least 3 of 36 (with five boxes, 88 of 328 spots had none).
+                    assert!(
+                        landed >= 3,
+                        "{landed} of 36 throws from {} reach the well",
+                        g.player.pos
+                    );
+                }
+            }
+        }
+    }
 }

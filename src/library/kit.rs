@@ -778,11 +778,12 @@ impl Library {
             self.newel(at(-r, u_rail, f.y0), RAIL_H + 0.06, newels);
             self.newel(at(r, u_rail, f.y1), RAIL_H + 0.06, newels);
             // What stops a body or a book going over the side: a guard from the floor
-            // to a railing's height above the flight, in five steps.
-            let segs = 5;
-            for k in 0..segs {
-                let a0 = -r + k as f32 * 2.0 * r / segs as f32;
-                let a1 = a0 + 2.0 * r / segs as f32;
+            // to a railing's height above the flight, a box to each step, so it stands
+            // no more than a step's rise over the handrail (from the low end of a
+            // longer box, a throw that clears the handrail meets it).
+            for k in 0..f.steps {
+                let a0 = -r + k as f32 * f.run();
+                let a1 = a0 + f.run();
                 let (mn, mx) = rect(a0, a1, s * w, s * (w - RAIL_T));
                 let top = slope(a1) + RAIL_H;
                 self.collide(Vec3::new(mn.x, floor, mn.y), Vec3::new(mx.x, top, mx.y), Stops::RAIL);
