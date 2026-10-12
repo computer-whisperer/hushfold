@@ -610,6 +610,10 @@ impl Library {
         let doors: Vec<Vec2> = (SIDES.iter().enumerate())
             .map(|(si, s)| s.at(door_a(level, si), ATRIUM))
             .collect();
+        let solids: Vec<(Vec2, Vec2)> = (self.world.solids_on(level))
+            .filter(|o| o.stops.has(Stops::BODIES))
+            .map(|o| (Vec2::new(o.min.x, o.min.z), Vec2::new(o.max.x, o.max.z)))
+            .collect();
         let mut spots: Vec<Vec2> = Vec::new();
         for _ in 0..(area * 30.0) as usize {
             let mut pick = rng.gen_range(0.0..area);
@@ -626,9 +630,7 @@ impl Library {
             }
             let p = Vec2::new(rng.gen_range(mn.x + r..mx.x - r), rng.gen_range(mn.y + r..mx.y - r));
             let clear_of = |a: Vec2, b: Vec2, d: f32| p.clamp(a, b).distance(p) >= d;
-            let ok = (self.world.solids_on(level))
-                .filter(|o| o.stops.has(Stops::BODIES))
-                .all(|o| clear_of(Vec2::new(o.min.x, o.min.z), Vec2::new(o.max.x, o.max.z), r + gap))
+            let ok = solids.iter().all(|&(a, b)| clear_of(a, b, r + gap))
                 && self.world.stairs().iter().all(|s| clear_of(s.min, s.max, r + 1.2))
                 && doors.iter().all(|&d| d.distance(p) >= r + 2.5)
                 && (level > 0
