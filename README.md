@@ -30,7 +30,7 @@ On Linux, building needs the ALSA and udev headers (`libasound2-dev` and
 | WASD / Shift | walk / hurry |
 | Space | jump |
 | Mouse | look |
-| Left click | tap a book to take it · hold on a pile to scoop what is inside the ring · click a series run to file |
+| Left click | tap a book to take it · hold on a pile to scoop what is inside the ring · click a series run to file · touch what the crosshair names (push a ladder, sit in a chair, put out a candle) |
 | Right mouse (hold) | charge a toss, with an arc showing where it lands; release to throw every book you carry of the group you seek, or else of the active book's group |
 | X (hold) | the same for your whole armful (a tap drops it just ahead) |
 | F | seek the kind of the book or shelf you aim at: scoops take only those books, from any depth (Sifting Touch), and Echo marks where they lie; F again stops |
@@ -172,7 +172,7 @@ all back to use.
   spines with patterns and volume numerals, paper edges, planks, stone, marble,
   brass, glass, flames, mist, fretwork, a night sky) selected per instance in
   `src/shader.wgsl`. Gears turn, pendulums swing, clocks keep time, lanterns and
-  candles float, banners and drapes stir and ladders slide, posed each frame
+  candles float, banners and drapes stir and ladders roll when pushed, posed each frame
   (`src/library/motion.rs`); each department's room has its own light and fog.
 - Up to 64 point lights in a forward pass (the nearest), 4× MSAA HDR, a 6-level
   bloom chain and ACES tonemapping. Held books are drawn in a second pass with

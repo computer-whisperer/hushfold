@@ -105,8 +105,8 @@ flames, mist, fretwork, marble, brick, music, arms and a night sky real.
   shelf's edge, glowing faintly, with the shelf's range of filing keys inked on it.
   A few faces (about one in twelve, at most two to a room, never near a door, a
   drop or the stairs) have a library ladder hooked on the rail, leaning on the case
-  with its foot half a metre out; now and then it slides slowly along the rail and
-  rests long at each end. Wall cases standing free of a wall have a panelled back
+  with its foot half a metre out; pushed, it rolls along the rail to the other end
+  of its run (Things to touch). Wall cases standing free of a wall have a panelled back
   like their ends (the rooms' own boards hide all of them so far). Signs carry their
   names in gold leaf (category boards over the middle case, department boards over
   the doors). A category whose cases stand in parts more than 6 m apart, middle to
@@ -206,7 +206,7 @@ flames, mist, fretwork, marble, brick, music, arms and a night sky real.
   lettering that can ride a mover (the Verse Gallery's words rising from the book
   and fading); looping motion that resets rather than returns (bubbles, rising
   motes); cloth that bends rather than swinging stiffly; the ladders' rollers
-  turning as they slide; the owl's eyes following the player; harp strings
+  turning as they roll; the owl's eyes following the player; harp strings
   shimmering when someone comes near.
 - **Materials and textures:** water and a translucent liquid (things floating in a
   jar); decals or a small atlas for map art and portraits; a coat of arms chosen by
@@ -403,6 +403,47 @@ generation whole.
   the case ripple in the vertex shader from per-side finish times, with no chunk
   rebuilds.
 - **Sound:** a bell, a soft crack, a rustle of leaves.
+
+## Things to touch
+Until round 14 the player could touch little but books: the library moved on its own
+timers and never answered. Now things in it answer a touch (`library/touch.rs`, the
+game's side in `game/touch.rs`), as the celebrations answer a finish, and with the
+same rule: looks and sounds only. Nothing touchable is solid or in anyone's way, no
+book moves, and saves never see a touch (each session starts untouched), so the
+generation tests pin it as they pin the rest.
+- **A touchable** is a box the aim finds (riding a mover if it moves, so a ladder's
+  goes with it and a piece that waits for a finish can't be touched before it comes),
+  with a name and a verb for the crosshair's tip ("A library ladder · Left click push
+  it"; one that turns over between two states has a second verb, "put it out" / "light
+  it"). A click touches it; so can a thrown book passing through it (`struck`, at most
+  every quarter second) or walking near it (`brushed`, once a visit).
+- **The aim**: the nearest of a loose book, a posted familiar or a touchable takes it.
+  A series' run on a shelf behind a touchable keeps the aim only while you carry a
+  book of that series, so filing is never blocked; otherwise a click on the ladder in
+  front of it pushes the ladder out of the way. (Runs always winning was tried first:
+  the ladder rail is at 2.9 m, in front of the top shelf, so a ladder could be touched
+  only at its feet.)
+- **Answers** are a mover's (`Reacts`), worked out from the touch's history (the count
+  and the last four times) on top of its own motion: spun and slowing by friction
+  (touches add up), struck and swinging till it dies away, there and back, turned over
+  between two states (moved, turned, scaled away, its glow and lights out), or a flare
+  that settles. A mover can also heed the eye near it (`Heeds`): turn to watch it, or
+  glow as it comes near. Sparks and sounds wait for a touch as for a finish
+  (`When::Touched`); tonal sounds can climb a phrase a step a touch, in the music's key.
+  Twelve sounds were made for touches (a ladder rolling, a whirr, a harp string, a
+  bell, a knock, a creak, a page, a click, a puff, a fire stirred, an owl, a purr).
+  Drifting sparks (motes, fireflies, petals) part round the player's body.
+- **What a touch can do in the game** (`Does`): seat the eye (a chair: it eases down
+  over the seat, the HUD shows only how to stand, and a step or a press stands you up
+  at once, even on the way down; the body never moves), put it to an eyepiece (the
+  same, the view narrowed), call every posted familiar home (a recall bell), or open
+  the plan of the library (a plan board: each storey's rooms where they stand, filled
+  from the floor up in the department's colour as its books come home, veiled ones
+  dark, finished ones edged in gold, and where you are).
+- **The kit's own pieces**: library ladders no longer slide by themselves; pushed, one
+  rolls along its rail to the other end of its run and back again on the next push.
+  Reading chairs can be sat in, and a reading table's candle put out (a wisp of smoke
+  up its chimney, its light out) and lit again.
 
 ## Loose books
 Every book not shelved or carried is loose (`src/loose.rs`), simulated with

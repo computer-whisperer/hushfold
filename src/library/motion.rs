@@ -36,7 +36,7 @@ pub enum Motion {
     /// `period`, each step a quick swing into place: a second hand, an escapement.
     Tick { axis: Vec3, steps: u32, period: f32 },
     /// Sliding out along `travel` and back once every `period`, resting at each end: a
-    /// library ladder along its rail.
+    /// model ship sailing across its map.
     Slide { travel: Vec3, period: f32 },
     /// Not moving of itself: a piece that only waits (`celebrate`).
     Still,
