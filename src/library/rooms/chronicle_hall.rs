@@ -8,9 +8,14 @@
 //! its medallions kindling; the rest, once the room is finished, by two pens from the
 //! near corners that meet over the tapestry of the ages, whose golden tree then lights
 //! from its root to its crown. The bare-headed busts are crowned with laurel.
+//!
+//! Things answer a touch: the quill pauses to dip in its inkwell, a bust greeted nods
+//! back, a suit of armour knocked on (or struck by a thrown book) rocks and rattles,
+//! and the banners swing when a book strikes them and stir as someone passes under.
 
 use super::*;
 use crate::audio::Sfx;
+use crate::library::touch::{Kick, Reacts, Touchable};
 use std::f32::consts::{FRAC_PI_2, FRAC_PI_4, PI};
 
 /// The stacks: rows across the room at these `o`, each two cases either side of
@@ -43,15 +48,23 @@ pub(super) fn furnish(lib: &mut Library, frame: &RoomFrame, rng: &mut StdRng, ti
     walls(lib, frame);
     stacks(lib, frame, rng, titles);
     for (i, &o) in ROWS.iter().enumerate() {
-        for s in [-1.0f32, 1.0] {
-            bust(lib, frame, s, o, i * 2 + (s > 0.0) as usize);
-        }
+        let heads = [-1.0f32, 1.0].map(|s| bust(lib, frame, s, o, i * 2 + (s > 0.0) as usize));
         // Those on the right are bare-headed (bearded, or long-haired).
-        laurel(lib, frame, o);
+        laurel(lib, frame, o, heads[1]);
     }
     for (i, o) in [17.4f32, 20.8, 24.0, 27.2].into_iter().enumerate() {
+        // Each pair stirs as someone passes under it, anywhere across the nave. Never
+        // aimed at: no size and no reach (the kit brushes only what is near the feet's
+        // height, and the banners hang high).
+        let under = Touchable::new(
+            "The air of the nave",
+            "stir the banners",
+            frame.at(0.0, o, 1.0),
+            Vec3::ZERO,
+        );
+        let passed = lib.touchable(under.reach(0.0).brushed(2.0));
         for s in [-1.0f32, 1.0] {
-            banner(lib, frame, s * 2.35, o, i * 2 + (s > 0.0) as usize);
+            banner(lib, frame, (s * 2.35, o), i * 2 + (s > 0.0) as usize, passed);
         }
     }
     chronicle(lib, frame);
@@ -544,8 +557,8 @@ fn ink(lib: &mut Library, f: &RoomFrame, (at, run, ym): (&Spot, usize, f32), (x0
 }
 
 /// A gilt laurel wreath that comes down onto the bare-headed bust on the right of row
-/// `o` once the room is finished, as the pens pass.
-fn laurel(lib: &mut Library, f: &RoomFrame, o: f32) {
+/// `o` once the room is finished, as the pens pass, and stays on its `head`.
+fn laurel(lib: &mut Library, f: &RoomFrame, o: f32, head: u32) {
     let at = Spot::new(f, NAVE - 0.3, o, -FRAC_PI_2);
     let fin = Finish::Room(f.dept);
     let delay = PEN_START + (o - RoomFrame::O_NEAR) / PEN;
@@ -555,10 +568,11 @@ fn laurel(lib: &mut Library, f: &RoomFrame, o: f32) {
         from: Vec3::Y * 0.5,
         grow: 0.6,
     };
-    lib.waiting(
-        c,
-        Awaits::new(fin, comes).after(delay).over(1.6),
-        [wreath.inst(c, at.q * Quat::from_rotation_x(-0.18), kind::METAL, GOLD)],
+    let crowns = lib.mover(c, Motion::Still, 0.0, Some(head));
+    lib.awaiting(crowns, Awaits::new(fin, comes).after(delay).over(1.6));
+    lib.moving(
+        crowns,
+        wreath.inst(c, at.q * Quat::from_rotation_x(-0.18), kind::METAL, GOLD),
     );
     lib.sparks(Sparks {
         delay: delay + 1.3,
@@ -575,8 +589,9 @@ fn marble(i: Inst) -> Inst {
 }
 
 /// A marble bust on a turned pedestal of green marble at the nave end of a stack on
-/// side `s` of row `o`, looking into the nave; `k` picks its fashion.
-fn bust(lib: &mut Library, f: &RoomFrame, s: f32, o: f32, k: usize) {
+/// side `s` of row `o`, looking into the nave; `k` picks its fashion. Greeted, it
+/// inclines its head gravely in return. Returns the mover its head is on.
+fn bust(lib: &mut Library, f: &RoomFrame, s: f32, o: f32, k: usize) -> u32 {
     let a = s * (NAVE - 0.3);
     guard(lib, f, (a - 0.27, a + 0.27), (o - 0.27, o + 0.27), 1.95);
     let at = Spot::new(f, a, o, -s * FRAC_PI_2);
@@ -615,10 +630,6 @@ fn bust(lib: &mut Library, f: &RoomFrame, s: f32, o: f32, k: usize) {
     lib.decor(marble(socle.at(at.at + Vec3::Y * 1.2, at.q, kind::STONE, white)));
     let round = lib.shape(Mesh::sphere(24));
     let neck = lib.shape(Mesh::cylinder(16));
-    let put = |lib: &mut Library, s: Shape, size: Vec3, p: Vec3, q: Quat, kind: u32, color: [f32; 4]| {
-        let i = s.sized(size).inst(at.at + at.q * p, at.q * q, kind, color);
-        lib.decor(if kind == kind::STONE { marble(i) } else { i });
-    };
     let flat = Quat::IDENTITY;
     // The chest and shoulders, cut away below; the neck, the head (an egg, narrowing
     // to the chin), a nose.
@@ -640,15 +651,19 @@ fn bust(lib: &mut Library, f: &RoomFrame, s: f32, o: f32, k: usize) {
         kind::STONE,
         white,
     )));
-    put(
-        lib,
-        neck,
-        Vec3::new(0.085, 0.14, 0.085),
-        Vec3::new(0.0, 1.55, 0.0),
-        flat,
+    lib.decor(marble(neck.sized(Vec3::new(0.085, 0.14, 0.085)).inst(
+        at.at + at.q * Vec3::Y * 1.55,
+        at.q,
         kind::STONE,
         white,
-    );
+    )));
+    // The head nods about the top of the neck, toward the nave.
+    let nape = at.at + at.q * Vec3::new(0.0, 1.6, -0.01);
+    let m = lib.mover(nape, Motion::Still, 0.0, None);
+    let put = |lib: &mut Library, s: Shape, size: Vec3, p: Vec3, q: Quat, kind: u32, color: [f32; 4]| {
+        let i = s.sized(size).inst(at.at + at.q * p, at.q * q, kind, color);
+        lib.moving(m, if kind == kind::STONE { marble(i) } else { i });
+    };
     let head = [
         (0.0, 0.0),
         (0.04, 0.0),
@@ -661,20 +676,24 @@ fn bust(lib: &mut Library, f: &RoomFrame, s: f32, o: f32, k: usize) {
         (0.0, 0.258),
     ];
     let head = lib.shape(Mesh::lathe(&head.map(Vec2::from), 24));
-    lib.decor(marble(head.sized(Vec3::new(0.165, 0.258, 0.2)).at(
-        at.at + at.q * Vec3::Y * 1.585,
-        at.q,
-        kind::STONE,
-        white,
-    )));
-    lib.decor(marble(Inst::new(
-        at.at + at.q * Vec3::new(0.0, 1.69, 0.098),
-        at.q * Quat::from_rotation_x(-0.25),
-        Vec3::new(0.026, 0.05, 0.035),
-        kind::STONE,
-        white,
-        0,
-    )));
+    lib.moving(
+        m,
+        marble(
+            head.sized(Vec3::new(0.165, 0.258, 0.2))
+                .at(at.at + at.q * Vec3::Y * 1.585, at.q, kind::STONE, white),
+        ),
+    );
+    lib.moving(
+        m,
+        marble(Inst::new(
+            at.at + at.q * Vec3::new(0.0, 1.69, 0.098),
+            at.q * Quat::from_rotation_x(-0.25),
+            Vec3::new(0.026, 0.05, 0.035),
+            kind::STONE,
+            white,
+            0,
+        )),
+    );
     match k % 4 {
         // A gilt laurel wreath.
         0 => {
@@ -703,7 +722,7 @@ fn bust(lib: &mut Library, f: &RoomFrame, s: f32, o: f32, k: usize) {
         2 => {
             let band = [(0.098, 0.0), (0.108, 0.0), (0.108, 0.04), (0.098, 0.04), (0.098, 0.0)];
             let band = lib.shape(Mesh::lathe(&band.map(Vec2::from), 24));
-            lib.decor(band.at(at.at + at.q * Vec3::Y * 1.77, at.q, kind::METAL, GOLD));
+            lib.moving(m, band.at(at.at + at.q * Vec3::Y * 1.77, at.q, kind::METAL, GOLD));
             let point = lib.shape(Mesh::cone(8));
             for i in 0..6 {
                 let t = i as f32 / 6.0 * TAU;
@@ -722,12 +741,31 @@ fn bust(lib: &mut Library, f: &RoomFrame, s: f32, o: f32, k: usize) {
             white,
         ),
     }
+    // The box keeps to the head and shoulders, over the pedestal's top: books lie
+    // about its foot.
+    let greet = Touchable::new(
+        "A marble bust",
+        "greet it",
+        at.at + Vec3::Y * 1.58,
+        f.size(0.42, 0.5, 0.42),
+    );
+    let t = lib.touchable(greet);
+    let nod = Kick::Goes {
+        by: Vec3::ZERO,
+        turn: Quat::from_axis_angle(at.q * Vec3::X, 0.24),
+        secs: 1.1,
+        hold: 0.5,
+    };
+    lib.reacting(m, Reacts::new(t, nod));
+    lib.cue(Cue::new(When::Touched(t), Sfx::Puff, nape, 0.25).after(0.3));
+    m
 }
 
 /// A heraldic banner hung over the nave at `a`, `o`, facing the door, stirring now
 /// and then (two slow swings about its pole, in and out of step); `k` picks its
-/// colours and charge.
-fn banner(lib: &mut Library, f: &RoomFrame, a: f32, o: f32, k: usize) {
+/// colours and charge. It stirs a little more as someone passes under it (touchable
+/// `passed`), and swings out when a thrown book strikes it.
+fn banner(lib: &mut Library, f: &RoomFrame, (a, o): (f32, f32), k: usize, passed: u32) {
     let at = Spot::new(f, a, o, 0.0);
     let fields = [
         [0.42, 0.04, 0.05],
@@ -774,8 +812,26 @@ fn banner(lib: &mut Library, f: &RoomFrame, a: f32, o: f32, k: usize) {
     let swing = |amp: f32, period: f32| Motion::Swing { axis, amp, period };
     let first = lib.mover(hang, swing(0.045, 7.0 + 0.6 * k as f32), 2.3 * k as f32, None);
     let m = lib.mover(hang, swing(0.045, 9.1 + 0.4 * k as f32), 1.1 * k as f32, Some(first));
-    // The field, swallowtailed.
+    // Swinging out from the door's side (the foot away from it), as a book thrown up
+    // the nave would push it, and dying away.
+    let stir = |amp: f32, secs: f32| Kick::Ring {
+        axis,
+        amp,
+        period: 2.2,
+        secs,
+    };
+    lib.reacting(first, Reacts::new(passed, stir(0.1, 5.0)).after(0.3));
     let tail = 0.42;
+    let cloth = Touchable::new(
+        "A banner",
+        "stir it",
+        at.at + Vec3::Y * ((top + bottom - tail) * 0.5),
+        Vec3::new(w, top - bottom + tail, 0.2),
+    );
+    let t = lib.touchable(cloth.turned(at.q).struck().riding(m));
+    lib.reacting(m, Reacts::new(t, stir(0.22, 6.0)));
+    lib.cue(Cue::new(When::Touched(t), Sfx::Puff, at.at + Vec3::Y * ym, 0.3));
+    // The field, swallowtailed.
     let outline = [
         Vec2::new(-w * 0.5, top),
         Vec2::new(-w * 0.5, bottom - tail),
@@ -920,6 +976,8 @@ fn chronicle(lib: &mut Library, f: &RoomFrame) {
     }
     // The quill, upright at the end of the line it is writing as if in a hand: its nib
     // scratching to and fro, the whole of it moving on along the line and back.
+    // Touched, it pauses: it goes to the inkwell beside the book, standing straighter,
+    // dips its nib, and comes back to write on.
     let tip = at.at + at.q * (desk + slope * Vec3::new(0.17, 0.104, 0.15));
     let lean = at.q * Quat::from_rotation_z(-0.55) * Quat::from_rotation_x(-0.25);
     let along = Motion::Slide {
@@ -927,12 +985,40 @@ fn chronicle(lib: &mut Library, f: &RoomFrame) {
         period: 14.0,
     };
     let hand = lib.mover(tip, along, 0.0, None);
+    let pause = Touchable::new(
+        "The Great Chronicle's quill",
+        "give it pause",
+        at.at + at.q * (desk + slope * Vec3::Y * 0.17),
+        Vec3::new(0.92, 0.34, 0.6),
+    );
+    let t = lib.touchable(pause.turned(at.q * slope));
+    let well = inkwell(lib, &at, desk + slope * Vec3::Z * 0.12 + Vec3::X * 0.57, t);
+    let dip = lib.mover(tip, Motion::Still, 0.0, Some(hand));
+    let dips = Kick::Goes {
+        by: Vec3::Y * -0.06,
+        turn: Quat::IDENTITY,
+        secs: 0.35,
+        hold: 0.3,
+    };
+    lib.reacting(dip, Reacts::new(t, dips).after(0.85));
+    let to_well = lib.mover(tip, Motion::Still, 0.0, Some(dip));
+    // Over the well's mouth, from the middle of the hand's travel along the line.
+    let over = well + Vec3::Y * 0.05 - at.q * slope * Vec3::X * 0.03;
+    let goes = Kick::Goes {
+        by: over - tip,
+        turn: Quat::from_axis_angle(at.q * Vec3::Z, 0.3),
+        secs: 0.8,
+        hold: 1.2,
+    };
+    lib.reacting(to_well, Reacts::new(t, goes));
+    // Back on the page, writing on.
+    lib.cue(Cue::new(When::Touched(t), Sfx::Page, tip, 0.25).after(2.7));
     let scratch = Motion::Swing {
         axis: at.q * slope * Vec3::Y,
         amp: 0.06,
         period: 1.9,
     };
-    let m = lib.mover(tip + lean * Vec3::Y * 0.22, scratch, 0.0, Some(hand));
+    let m = lib.mover(tip + lean * Vec3::Y * 0.22, scratch, 0.0, Some(to_well));
     let shaft = lib.shape(Mesh::cylinder(8));
     lib.moving(
         m,
@@ -971,9 +1057,74 @@ fn chronicle(lib: &mut Library, f: &RoomFrame) {
     );
 }
 
+/// An inkwell on a little shelf off the right of the Chronicle's desk (`at` is the
+/// stand's spot, `foot` where the well stands on the shelf, in its frame), its gold
+/// ink glowing faintly. When the quill dips in it (touchable `t`), the ink brightens
+/// and a few glints rise; the nib clinks on the rim. Returns the middle of its mouth.
+fn inkwell(lib: &mut Library, at: &Spot, foot: Vec3, t: u32) -> Vec3 {
+    let wood = rgba(WALNUT, 1.0);
+    // The shelf runs out from the desk's edge, on a corbel set a hair clear of it (so
+    // their faces don't meet in one plane).
+    let edge = 0.45 - foot.x;
+    at.part(
+        lib,
+        foot + Vec3::new(edge + 0.11, -0.011, 0.0),
+        Vec3::new(0.22, 0.022, 0.17),
+        Quat::IDENTITY,
+        kind::WOOD,
+        wood,
+    );
+    at.part(
+        lib,
+        foot + Vec3::new(edge + 0.02, -0.06, 0.0),
+        Vec3::new(0.035, 0.1, 0.05),
+        Quat::IDENTITY,
+        kind::WOOD,
+        rgba(DARK_WOOD, 1.0),
+    );
+    let pot = [
+        (0.0, 0.0),
+        (0.046, 0.0),
+        (0.05, 0.008),
+        (0.05, 0.03),
+        (0.042, 0.045),
+        (0.032, 0.052),
+        (0.032, 0.062),
+        (0.0, 0.062),
+    ];
+    let pot = lib.shape(Mesh::lathe(&pot.map(Vec2::from), 24));
+    let base = at.at + at.q * foot;
+    lib.decor(pot.at(base, at.q, kind::METAL, [0.35, 0.33, 0.3, 1.0]));
+    let mouth = base + Vec3::Y * 0.062;
+    let ink = lib.mover(mouth, Motion::Still, 0.0, None);
+    let disc = lib.shape(Mesh::cylinder(16));
+    lib.moving(
+        ink,
+        disc.sized(Vec3::new(0.05, 0.003, 0.05))
+            .inst(mouth, at.q, kind::EMISSIVE, [1.0, 0.68, 0.28, 0.6]),
+    );
+    lib.reacting(ink, Reacts::new(t, Kick::Flares { glow: 3.0, secs: 1.6 }).after(1.1));
+    lib.sparks(Sparks {
+        delay: 1.1,
+        lasts: Some(0.5),
+        rate: 30.0,
+        spread: Vec3::new(0.015, 0.003, 0.015),
+        vel: Vec3::Y * 0.2,
+        jitter: Vec3::new(0.05, 0.08, 0.05),
+        lift: 0.1,
+        life: 1.2,
+        rgba: [1.0, 0.7, 0.3, 2.5],
+        size: Vec3::splat(0.008),
+        ..Sparks::burst(When::Touched(t), mouth + Vec3::Y * 0.01)
+    });
+    lib.cue(Cue::new(When::Touched(t), Sfx::Click, mouth, 0.25).after(1.15));
+    mouth
+}
+
 /// A suit of armour on a low stand against side wall `s` at `o`, facing across the
 /// room: turned plates, a round helm, a shield bearing a coat of arms, and a sword
-/// point down before it.
+/// point down before it. Knocked on, or struck by a thrown book, it rocks back on its
+/// stand and its helm rattles.
 fn armour(lib: &mut Library, f: &RoomFrame, s: f32, o: f32) {
     let a = s * (RoomFrame::A_HALF - 0.55);
     guard(lib, f, (a - 0.35, a + 0.35), (o - 0.35, o + 0.35), 2.0);
@@ -984,9 +1135,6 @@ fn armour(lib: &mut Library, f: &RoomFrame, s: f32, o: f32) {
         let profile: Vec<Vec2> = profile.iter().map(|&p| Vec2::from(p)).collect();
         lib.shape(Mesh::lathe(&profile, segs))
     };
-    let put = |lib: &mut Library, s: Shape, p: Vec3, q: Quat, color: [f32; 4]| {
-        lib.decor(s.at(at.at + at.q * p, at.q * q, kind::METAL, color));
-    };
     at.part(
         lib,
         Vec3::Y * 0.05,
@@ -995,6 +1143,29 @@ fn armour(lib: &mut Library, f: &RoomFrame, s: f32, o: f32) {
         kind::WOOD,
         dark,
     );
+    // Its box is the stand's, which keeps books off it.
+    let knock = Touchable::new(
+        "A suit of armour",
+        "knock on it",
+        f.at(a, o, 1.0),
+        f.size(0.7, 2.0, 0.7),
+    );
+    let t = lib.touchable(knock.struck());
+    // The suit rocks on the stand, back toward the wall first; the helm rides it.
+    let suit = lib.mover(at.at + Vec3::Y * 0.1, Motion::Still, 0.0, None);
+    let rocks = Kick::Ring {
+        axis: at.q * -Vec3::X,
+        amp: 0.04,
+        period: 0.8,
+        secs: 2.5,
+    };
+    lib.reacting(suit, Reacts::new(t, rocks));
+    let part = |lib: &mut Library, m: u32, p: Vec3, size: Vec3, kind: u32, color: [f32; 4]| {
+        lib.moving(m, Inst::new(at.at + at.q * p, at.q, size, kind, color, 0));
+    };
+    let put = |lib: &mut Library, m: u32, s: Shape, p: Vec3, q: Quat, color: [f32; 4]| {
+        lib.moving(m, s.at(at.at + at.q * p, at.q * q, kind::METAL, color));
+    };
     let leg = lathe(
         lib,
         &[
@@ -1026,35 +1197,42 @@ fn armour(lib: &mut Library, f: &RoomFrame, s: f32, o: f32) {
     );
     let fist = lib.shape(Mesh::sphere(12));
     for x in [-1.0f32, 1.0] {
-        at.part(
+        part(
             lib,
+            suit,
             Vec3::new(x * 0.11, 0.14, 0.04),
             Vec3::new(0.12, 0.08, 0.24),
-            Quat::IDENTITY,
             kind::METAL,
             steel,
         );
-        put(lib, leg, Vec3::new(x * 0.11, 0.18, 0.0), Quat::IDENTITY, steel);
+        put(lib, suit, leg, Vec3::new(x * 0.11, 0.18, 0.0), Quat::IDENTITY, steel);
         // The arm hangs from the shoulder, its foot the wrist.
         let hang = Quat::from_rotation_z(x * 0.12) * Quat::from_rotation_x(PI);
         let shoulder = Vec3::new(x * 0.27, 1.51, 0.02);
-        put(lib, arm, shoulder, hang, steel);
+        put(lib, suit, arm, shoulder, hang, steel);
         let wrist = shoulder + hang * Vec3::Y * 0.62;
-        lib.decor(fist.sized(Vec3::new(0.09, 0.1, 0.1)).inst(
-            at.at + at.q * (wrist - Vec3::Y * 0.04),
-            at.q,
-            kind::METAL,
-            steel,
-        ));
-        lib.decor(pauldron.sized(Vec3::new(0.21, 0.11, 0.23)).inst(
-            at.at + at.q * Vec3::new(x * 0.25, 1.53, 0.0),
-            at.q * Quat::from_rotation_z(-x * 0.3),
-            kind::METAL,
-            steel,
-        ));
+        lib.moving(
+            suit,
+            fist.sized(Vec3::new(0.09, 0.1, 0.1)).inst(
+                at.at + at.q * (wrist - Vec3::Y * 0.04),
+                at.q,
+                kind::METAL,
+                steel,
+            ),
+        );
+        lib.moving(
+            suit,
+            pauldron.sized(Vec3::new(0.21, 0.11, 0.23)).inst(
+                at.at + at.q * Vec3::new(x * 0.25, 1.53, 0.0),
+                at.q * Quat::from_rotation_z(-x * 0.3),
+                kind::METAL,
+                steel,
+            ),
+        );
     }
     let fauld = lathe(lib, &[(0.0, 0.0), (0.19, 0.0), (0.17, 0.2), (0.0, 0.2)], 24);
-    lib.decor(
+    lib.moving(
+        suit,
         fauld
             .sized(Vec3::new(0.38, 0.2, 0.26))
             .inst(at.at + at.q * Vec3::Y * 1.1, at.q, kind::METAL, steel),
@@ -1072,44 +1250,12 @@ fn armour(lib: &mut Library, f: &RoomFrame, s: f32, o: f32) {
         ],
         32,
     );
-    lib.decor(
+    lib.moving(
+        suit,
         breast
             .sized(Vec3::new(0.42, 0.36, 0.27))
             .inst(at.at + at.q * Vec3::Y * 1.38, at.q, kind::METAL, steel),
     );
-    let helm = lathe(
-        lib,
-        &[
-            (0.0, 0.0),
-            (0.105, 0.0),
-            (0.11, 0.14),
-            (0.1, 0.21),
-            (0.065, 0.265),
-            (0.0, 0.28),
-        ],
-        24,
-    );
-    lib.decor(
-        helm.sized(Vec3::new(0.22, 0.28, 0.25))
-            .inst(at.at + at.q * Vec3::Y * 1.73, at.q, kind::METAL, steel),
-    );
-    at.part(
-        lib,
-        Vec3::new(0.0, 1.75, 0.119),
-        Vec3::new(0.08, 0.016, 0.01),
-        Quat::IDENTITY,
-        kind::PLAIN,
-        [0.02, 0.02, 0.02, 1.0],
-    );
-    // A plume rising from the crest and falling back.
-    let plume: Vec<Vec3> = (0..=10)
-        .map(|k| {
-            let t = k as f32 / 10.0;
-            Vec3::new(0.0, 1.85 + 0.12 * libm::sinf(t * 2.4), 0.02 - 0.24 * t)
-        })
-        .collect();
-    let plume = lib.shape(Mesh::sweep(&plume, &[0.02, 0.04, 0.035, 0.01], &circle(1.0, 10), true));
-    lib.decor(plume.at(at.at, at.q, kind::CLOTH, [0.5, 0.06, 0.06, 1.0]));
     // A heater shield on the left arm, turned toward the room, its arms painted on
     // parchment in a steel rim.
     let half = [
@@ -1127,7 +1273,7 @@ fn armour(lib: &mut Library, f: &RoomFrame, s: f32, o: f32) {
     let rim = lib.shape(Mesh::prism(&rim, 0.02));
     let turn = Quat::from_rotation_y(-0.64);
     let shield = Vec3::new(-0.42, 1.05, 0.12);
-    put(lib, rim, shield - turn * Vec3::Z * 0.006, turn, steel);
+    put(lib, suit, rim, shield - turn * Vec3::Z * 0.006, turn, steel);
     let mut arms = face.at(
         at.at + at.q * shield,
         at.q * turn,
@@ -1135,33 +1281,85 @@ fn armour(lib: &mut Library, f: &RoomFrame, s: f32, o: f32) {
         [0.8, 0.72, 0.55, 1.0],
     );
     arms.param = 5;
-    lib.decor(arms);
+    lib.moving(suit, arms);
     // The sword, point down: blade, cross-guard, grip and pommel.
-    at.part(
+    part(
         lib,
+        suit,
         Vec3::new(0.0, 0.75, 0.2),
         Vec3::new(0.04, 1.3, 0.012),
-        Quat::IDENTITY,
         kind::METAL,
         [0.6, 0.62, 0.66, 1.0],
     );
-    at.part(
+    part(
         lib,
+        suit,
         Vec3::new(0.0, 1.38, 0.2),
         Vec3::new(0.24, 0.03, 0.03),
-        Quat::IDENTITY,
         kind::METAL,
         GOLD,
     );
     let grip = lib.shape(Mesh::cylinder(8));
-    lib.decor(grip.sized(Vec3::new(0.026, 0.13, 0.026)).inst(
-        at.at + at.q * Vec3::new(0.0, 1.46, 0.2),
-        at.q,
-        kind::CLOTH,
-        [0.18, 0.08, 0.04, 1.0],
-    ));
-    lib.decor(
+    lib.moving(
+        suit,
+        grip.sized(Vec3::new(0.026, 0.13, 0.026)).inst(
+            at.at + at.q * Vec3::new(0.0, 1.46, 0.2),
+            at.q,
+            kind::CLOTH,
+            [0.18, 0.08, 0.04, 1.0],
+        ),
+    );
+    lib.moving(
+        suit,
         fist.sized(Vec3::splat(0.045))
             .inst(at.at + at.q * Vec3::new(0.0, 1.545, 0.2), at.q, kind::METAL, GOLD),
     );
+    // The helm sits loose on the gorget: it rattles side to side a moment after.
+    let helm_at = at.at + at.q * Vec3::Y * 1.73;
+    let helmet = lib.mover(helm_at, Motion::Still, 0.0, Some(suit));
+    let rattles = Kick::Ring {
+        axis: at.q * Vec3::Z,
+        amp: 0.08,
+        period: 0.45,
+        secs: 1.8,
+    };
+    lib.reacting(helmet, Reacts::new(t, rattles).after(0.1));
+    let helm = lathe(
+        lib,
+        &[
+            (0.0, 0.0),
+            (0.105, 0.0),
+            (0.11, 0.14),
+            (0.1, 0.21),
+            (0.065, 0.265),
+            (0.0, 0.28),
+        ],
+        24,
+    );
+    lib.moving(
+        helmet,
+        helm.sized(Vec3::new(0.22, 0.28, 0.25))
+            .inst(helm_at, at.q, kind::METAL, steel),
+    );
+    part(
+        lib,
+        helmet,
+        Vec3::new(0.0, 1.75, 0.119),
+        Vec3::new(0.08, 0.016, 0.01),
+        kind::PLAIN,
+        [0.02, 0.02, 0.02, 1.0],
+    );
+    // A plume rising from the crest and falling back.
+    let plume: Vec<Vec3> = (0..=10)
+        .map(|k| {
+            let t = k as f32 / 10.0;
+            Vec3::new(0.0, 1.85 + 0.12 * libm::sinf(t * 2.4), 0.02 - 0.24 * t)
+        })
+        .collect();
+    let plume = lib.shape(Mesh::sweep(&plume, &[0.02, 0.04, 0.035, 0.01], &circle(1.0, 10), true));
+    lib.moving(helmet, plume.at(at.at, at.q, kind::CLOTH, [0.5, 0.06, 0.06, 1.0]));
+    // A dull knock and the clink of plate.
+    let chest = at.at + Vec3::Y * 1.3;
+    lib.cue(Cue::new(When::Touched(t), Sfx::Knock, chest, 0.4));
+    lib.cue(Cue::new(When::Touched(t), Sfx::Click, chest, 0.3).after(0.05));
 }
