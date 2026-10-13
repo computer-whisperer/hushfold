@@ -4,6 +4,7 @@
 
 use super::kit::RAIL_T;
 use super::rooms;
+use super::touch::{Kick, Reacts, Touchable};
 use super::*;
 use crate::audio::Sfx;
 use std::f32::consts::{FRAC_PI_2, FRAC_PI_4, PI};
@@ -853,7 +854,7 @@ impl Library {
     /// `top`: a field of `colour` in a gold border, coming to a point with a tassel,
     /// a gold band across its head and a lozenge on it. It stirs in the air of the
     /// well, its foot lifting a little off the wall and settling back, slowly, each
-    /// banner (`k`) in its own time.
+    /// banner (`k`) in its own time; and more when someone walks by or a book hits it.
     fn banner(&mut self, side: Side, c: f32, top: f32, colour: [f32; 3], k: usize) {
         const BORDER: [f32; 3] = [0.45, 0.32, 0.1];
         // How far the rod's axis stands off the wall.
@@ -954,6 +955,29 @@ impl Library {
         );
         let foot = pivot + rot * Vec3::new(0.0, tip - 0.1, 0.069 - ROD);
         self.moving(m, tassel.at(foot, rot, kind::METAL, gilt));
+        // Brushed past, or struck by a thrown book: its foot lifts off the wall, sways
+        // out there and settles back (the lift on the draught it rides, the sway on
+        // it), never swinging back into the wall. Its box reaches from the wall a
+        // little out past the cloth, so a book thrown at it strikes it before the wall.
+        let (top, bottom) = (0.05, tip - 0.15);
+        let middle = pivot + wall * Vec3::new(0.0, (top + bottom) * 0.5, 0.15 - ROD);
+        let size = Vec3::new(w + 0.1, top - bottom, 0.3);
+        let t = Touchable::new("A banner", "stir it", middle, size).turned(wall);
+        let t = self.touchable(t.brushed(1.5).struck());
+        let lifts = Kick::Goes {
+            by: Vec3::ZERO,
+            turn: Quat::from_axis_angle(lift, 0.09),
+            secs: 0.9,
+            hold: 1.4,
+        };
+        self.reacting(draught, Reacts::new(t, lifts));
+        let sways = Kick::Ring {
+            axis: lift,
+            amp: 0.035,
+            period: 2.0,
+            secs: 2.5,
+        };
+        self.reacting(m, Reacts::new(t, sways).after(0.5));
     }
 
     /// Beams under the ceiling over the gallery (or the walk under it) on side `si` of
@@ -1030,7 +1054,7 @@ impl Library {
 
     /// A lamp on a post standing in a gallery's railing at `foot`: over the handrail a
     /// turned column, a gilt font with a flame in a glass chimney, and a gilt crown
-    /// round the chimney's mouth.
+    /// round the chimney's mouth. A touch turns its wick down, and the next up again.
     fn lamp_standard(&mut self, foot: Vec3) {
         let column = [
             (0.0, 0.0),
@@ -1086,7 +1110,19 @@ impl Library {
         self.decor(font.at(up(1.52), id, kind::METAL, gilt));
         self.decor(crown.at(up(1.85), id, kind::METAL, gilt));
         self.translucent(chimney.at(up(1.6), id, kind::CLEAR, [1.0, 0.9, 0.75, 0.08]));
-        self.translucent(flame(up(1.615), (0.035, 0.085), [1.0, 0.6, 0.25, 4.0]));
+        let m = self.mover(up(1.615), Motion::Still, 0.0, None);
+        self.moving(m, flame(up(1.615), (0.035, 0.085), [1.0, 0.6, 0.25, 4.0]));
+        let t = Touchable::new("A hurricane lamp", "put it out", up(1.71), Vec3::new(0.18, 0.4, 0.18));
+        let t = self.touchable(t.toggles("light it"));
+        let out = Kick::Flips {
+            by: Vec3::ZERO,
+            turn: Quat::IDENTITY,
+            scale: 0.0,
+            glow: 0.0,
+            secs: 0.5,
+        };
+        self.reacting(m, Reacts::new(t, out));
+        self.cue(Cue::new(When::Touched(t), Sfx::Click, up(1.55), 0.3));
     }
 
     /// The stone frame round the door from the atrium into department `dept`'s room
@@ -1402,7 +1438,7 @@ impl Library {
     /// Lanterns floating in the air of the well with nothing holding them up, each
     /// bobbing in its own time, two of them lighting the galleries round them.
     fn floating_lanterns(&mut self) {
-        let (metal, glass) = self.lantern();
+        let shapes = self.lantern();
         for (k, &(t, r, y)) in FLOATING.iter().enumerate() {
             let c = Vec3::new(libm::cosf(t) * r, y, libm::sinf(t) * r);
             let rot = Quat::from_rotation_y(t * 2.3 + k as f32);
@@ -1412,13 +1448,56 @@ impl Library {
                 rock: 0.04,
             };
             let m = self.mover(c, bob, k as f32 * 2.1, None);
-            for part in lantern_parts(metal, glass, c, rot) {
-                self.moving(m, part);
-            }
+            let flame = self.lantern_on(m, shapes, c, rot);
             if k % 3 == 0 {
-                self.light_riding(m, c, 7.0, [1.0, 0.7, 0.4], 0.9, LightKind::Static);
+                self.light_riding(flame, c, 7.0, [1.0, 0.7, 0.4], 0.9, LightKind::Static);
             }
         }
+    }
+
+    /// A floating lantern (`lantern`) on mover `m`, about its middle `c` and turned
+    /// `rot`, its flame on a rider of its own (returned, for a light to ride). A thrown
+    /// book striking it rocks it, its cage rings (the higher it floats, the higher the
+    /// note, so books thrown down the well play on them), its flame flares and a few
+    /// glints fall from it.
+    fn lantern_on(&mut self, m: u32, (metal, glass): (Shape, Shape), c: Vec3, rot: Quat) -> u32 {
+        self.moving(m, metal.at(c, rot, kind::METAL, rgba(GILT, 1.0)));
+        self.moving(m, glass.at(c, rot, kind::CLEAR, [1.0, 0.86, 0.62, 0.1]));
+        let lit = self.mover(c, Motion::Still, 0.0, Some(m));
+        self.moving(lit, flame(c - Vec3::Y * 0.13, (0.07, 0.17), [1.0, 0.62, 0.26, 6.0]));
+        let t = Touchable::new(
+            "A floating lantern",
+            "tap it",
+            c + Vec3::Y * 0.03,
+            Vec3::new(0.5, 0.82, 0.5),
+        );
+        let t = self.touchable(t.struck().riding(m));
+        // Rocking about its middle, its top toward and away from the middle of the well.
+        let axis = Vec3::Y.cross(c.with_y(0.0)).normalize_or(Vec3::X);
+        let rocks = Kick::Ring {
+            axis,
+            amp: 0.3,
+            period: 1.6,
+            secs: 3.0,
+        };
+        self.reacting(m, Reacts::new(t, rocks));
+        self.reacting(lit, Reacts::new(t, Kick::Flares { glow: 1.8, secs: 1.2 }));
+        let note = ((c.y - 1.0) * 0.6).round().clamp(1.0, 10.0) as usize;
+        let touched = When::Touched(t);
+        self.cue(Cue::new(touched, Sfx::Bell, c, 0.3).pitched(Pitch::Step(note)));
+        self.sparks(Sparks {
+            lasts: Some(0.25),
+            rate: 28.0,
+            spread: Vec3::splat(0.12),
+            vel: Vec3::Y * -0.2,
+            jitter: Vec3::splat(0.35),
+            lift: -0.2,
+            drag: 1.2,
+            life: 1.6,
+            size: Vec3::splat(0.016),
+            ..Sparks::burst(touched, c)
+        });
+        lit
     }
 
     /// A floating lantern, made about its middle (y up): a globe of clear glass in a
@@ -1497,15 +1576,6 @@ const FLOATING: [(f32, f32, f32); 6] = [
     (4.6, 5.1, 12.3),
     (5.65, 4.3, 14.6),
 ];
-
-/// A floating lantern's parts (`Library::lantern`) about its middle `c`, turned `rot`.
-fn lantern_parts(metal: Shape, glass: Shape, c: Vec3, rot: Quat) -> [Inst; 3] {
-    [
-        metal.at(c, rot, kind::METAL, rgba(GILT, 1.0)),
-        flame(c - Vec3::Y * 0.13, (0.07, 0.17), [1.0, 0.62, 0.26, 6.0]),
-        glass.at(c, rot, kind::CLEAR, [1.0, 0.86, 0.62, 0.1]),
-    ]
-}
 
 /// What the building does as the library is put in order (`celebrate`): a garland
 /// over each finished room's door and its rose window coloured; festoons and lamps
@@ -1844,7 +1914,7 @@ impl Library {
     /// light the storeys round them.
     fn rising_lanterns(&mut self) {
         let fin = Finish::Library;
-        let (metal, glass) = self.lantern();
+        let shapes = self.lantern();
         let floating: Vec<Vec3> = (FLOATING.iter())
             .map(|&(t, r, y)| Vec3::new(libm::cosf(t) * r, y, libm::sinf(t) * r))
             .collect();
@@ -1881,11 +1951,9 @@ impl Library {
             let when = FINALE + 1.0 + k as f32 * 0.7;
             let m = self.mover(c, bob, k as f32 * 1.3, None);
             self.awaiting(m, Awaits::new(fin, rises).after(when).over(3.0 + (c.y - 2.6) * 0.45));
-            for part in lantern_parts(metal, glass, c, rot) {
-                self.moving(m, part);
-            }
+            let flame = self.lantern_on(m, shapes, c, rot);
             if lit.contains(&k) {
-                self.light_riding(m, c, 7.0, [1.0, 0.7, 0.4], 0.8, LightKind::Static);
+                self.light_riding(flame, c, 7.0, [1.0, 0.7, 0.4], 0.8, LightKind::Static);
             }
         }
     }
