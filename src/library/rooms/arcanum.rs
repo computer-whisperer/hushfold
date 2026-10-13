@@ -9,9 +9,14 @@
 //! order, it draws the ward in: the light streams to the great crystal and circles it
 //! as three rings, runes spread across the floor, and the grimoires slip their chains
 //! and fall open. Each of the ward's corner crystals kindles as its cases fill.
+//!
+//! Touched, a crystal over the circle spins up and rings a note of its own, the circle
+//! wakes and flares, and a chained grimoire strains at its chain (the ward quiets
+//! magic, not these).
 
 use super::*;
 use crate::audio::Sfx;
+use crate::library::touch::{Kick, Reacts, Touchable};
 use std::f32::consts::{FRAC_PI_2, FRAC_PI_4, PI};
 
 /// The ward's middle, its sides' distance from it (to their cases' middles), and
@@ -293,7 +298,8 @@ fn pillars(lib: &mut Library, f: &RoomFrame) {
             kind::STONE,
             [0.36, 0.34, 0.32],
         );
-        let gem = crystal(lib, f, Vec3::new(am, 4.05, om), 0.6, sa * so * 0.3, k, None);
+        // Out of reach over the pillars' heads, so not to be touched.
+        let gem = crystal(lib, f, Vec3::new(am, 4.05, om), (0.6, sa * so * 0.3), k, None, None);
         let corner = f.at(am, om, 0.0);
         let (cat, _) = (middles.iter())
             .min_by(|p, q| p.1.distance(corner).total_cmp(&q.1.distance(corner)))
@@ -310,9 +316,18 @@ fn pillars(lib: &mut Library, f: &RoomFrame) {
 
 /// A crystal `size` long floating at `p` (a, height, o), leaning by `lean`: a
 /// six-sided prism pointed at both ends, bobbing gently and turning slowly on its own
-/// axis (each in its own time, by `k`), riding `orbit` if given. Returns the mover it
-/// floats on.
-fn crystal(lib: &mut Library, f: &RoomFrame, p: Vec3, size: f32, lean: f32, k: usize, orbit: Option<u32>) -> u32 {
+/// axis (each in its own time, by `k`), riding `orbit` if given. With a `note` (a step
+/// of the bell's scale), touched or struck by a thrown book it spins up and slows back
+/// to its own turn, brightening as it rings it. Returns the mover it floats on.
+fn crystal(
+    lib: &mut Library,
+    f: &RoomFrame,
+    p: Vec3,
+    (size, lean): (f32, f32),
+    k: usize,
+    orbit: Option<u32>,
+    note: Option<usize>,
+) -> u32 {
     let at = f.at(p.x, p.z, p.y);
     let tilt = f.turn() * Quat::from_rotation_z(lean) * Quat::from_rotation_y(lean * 2.0);
     let (r, tip) = (size * 0.15, size * 0.24);
@@ -325,12 +340,47 @@ fn crystal(lib: &mut Library, f: &RoomFrame, p: Vec3, size: f32, lean: f32, k: u
         rock: 0.04,
     };
     let bob = lib.mover(at, float, k * 1.7, orbit);
+    let axis = tilt * Vec3::Y;
     let turn = Motion::Spin {
-        axis: tilt * Vec3::Y,
+        axis,
         rate: (0.12 + 0.03 * (k % 4.0)) * if k % 2.0 == 0.0 { 1.0 } else { -1.0 },
     };
     let m = lib.mover(at, turn, 0.0, Some(bob));
     lib.moving(m, gem.inst(at, tilt, kind::CRYSTAL, CRYSTAL_RGBA));
+    let Some(note) = note else { return bob };
+    let name = if orbit.is_none() {
+        "The great crystal"
+    } else {
+        "A floating crystal"
+    };
+    let wide = (r * 2.4).max(0.16);
+    let t = Touchable::new(name, "spin it", at, Vec3::new(wide, size, wide));
+    let t = lib.touchable(t.turned(tilt).riding(m).struck());
+    let spun = Kick::Spin {
+        axis,
+        angle: 3.0 * PI,
+        secs: 6.0,
+    };
+    lib.reacting(m, Reacts::new(t, spun));
+    lib.reacting(bob, Reacts::new(t, Kick::Flares { glow: 1.8, secs: 3.0 }));
+    lib.cue(Cue::new(When::Touched(t), Sfx::Bell, at, 0.4).pitched(Pitch::Step(note)));
+    if orbit.is_some() {
+        // Sparks stay where they start, and it has gone round from there.
+        return bob;
+    }
+    lib.sparks(Sparks {
+        rgba: [0.7, 0.45, 1.0, 2.5],
+        size: Vec3::splat(0.015),
+        spread: Vec3::splat(size * 0.2),
+        vel: Vec3::ZERO,
+        jitter: Vec3::splat(0.45),
+        lift: 0.0,
+        drag: 1.2,
+        life: 1.4,
+        rate: 30.0,
+        lasts: Some(0.5),
+        ..Sparks::burst(When::Touched(t), at)
+    });
     bob
 }
 
@@ -353,73 +403,52 @@ fn crystals(lib: &mut Library, f: &RoomFrame) {
     let dais = lib.shape(Mesh::lathe(&dais.map(Vec2::from), 48));
     let middle = f.at(0.0, WARD, 0.0);
     lib.decor(dais.at(middle, Quat::IDENTITY, kind::STONE, stone));
-    let seal = lib.shape(Mesh::cylinder(32));
-    lib.decor(seal.sized(Vec3::new(0.3, 0.01, 0.3)).inst(
-        middle + Vec3::Y * 0.384,
-        Quat::IDENTITY,
-        kind::EMISSIVE,
-        RUNE,
-    ));
-    crystal(lib, f, Vec3::new(0.0, 3.3, WARD), 1.1, 0.08, 4, None);
+    // Each rings its own note, the great one deepest, the lesser higher the smaller.
+    crystal(lib, f, Vec3::new(0.0, 3.3, WARD), (1.1, 0.08), 4, None, Some(0));
     let circling = Motion::Spin {
         axis: Vec3::Y,
         rate: TAU / 150.0,
     };
     let orbit = lib.mover(middle, circling, 0.0, None);
-    for (k, (r, y, size)) in [
-        (1.5f32, 2.75f32, 0.45f32),
-        (1.3, 3.7, 0.4),
-        (1.7, 3.1, 0.5),
-        (1.2, 2.6, 0.35),
+    for (k, (r, y, size, note)) in [
+        (1.5f32, 2.75f32, 0.45f32, 4),
+        (1.3, 3.7, 0.4, 5),
+        (1.7, 3.1, 0.5, 2),
+        (1.2, 2.6, 0.35, 7),
     ]
     .into_iter()
     .enumerate()
     {
         let t = k as f32 / 4.0 * TAU + 0.4;
-        crystal(
-            lib,
-            f,
-            Vec3::new(libm::cosf(t) * r, y, WARD + libm::sinf(t) * r),
-            size,
-            0.25 + k as f32 * 0.2,
-            5 + k,
-            Some(orbit),
-        );
+        let p = Vec3::new(libm::cosf(t) * r, y, WARD + libm::sinf(t) * r);
+        crystal(lib, f, p, (size, 0.25 + k as f32 * 0.2), 5 + k, Some(orbit), Some(note));
     }
-    lib.light(f.at(0.0, WARD, 1.4), 7.5, [0.65, 0.4, 1.0], 1.1, LightKind::Static);
 }
 
 /// The rune circle in the floor of the court: two rings with runes between them, a
-/// seven-pointed star inside, a small ring at its heart, all glowing faintly.
+/// seven-pointed star inside, a small ring at its heart and the seal on the dais, all
+/// glowing faintly, laid as one inlay of light; the court's light comes from it.
+/// Touched, it wakes: it flares and settles, glints rising off it.
 fn rune_circle(lib: &mut Library, f: &RoomFrame) {
-    let at = Spot::new(f, 0.0, WARD, 0.0);
-    let line = |lib: &mut Library, p: Vec2, q: Vec2, w: f32, y: f32| {
-        let d = q - p;
-        let m = (p + q) * 0.5;
-        at.part(
-            lib,
-            Vec3::new(m.x, y * 0.5, m.y),
-            Vec3::new(d.length(), y, w),
-            Quat::from_rotation_y(-libm::atan2f(d.y, d.x)),
-            kind::EMISSIVE,
-            RUNE,
-        );
-    };
+    let mut inlay = Mesh::default();
     for (r, w, h) in [(2.9f32, 0.05f32, 0.004f32), (2.35, 0.035, 0.005), (1.0, 0.03, 0.006)] {
-        let circle = |r: f32| -> Vec<Vec2> { (0..96).map(|k| Vec2::from_angle(k as f32 / 96.0 * TAU) * r).collect() };
-        let ring = lib.shape(Mesh::ring(&circle(r + w * 0.5), &circle(r - w * 0.5), h));
-        lib.decor(ring.inst(
-            at.at + Vec3::Y * (h * 0.5),
-            Quat::from_rotation_x(FRAC_PI_2),
-            kind::EMISSIVE,
-            RUNE,
-        ));
+        let ring = Mesh::ring(&circle(r + w * 0.5, 96), &circle(r - w * 0.5, 96), h);
+        inlay.add(&ring, Vec3::Y * (h * 0.5), Quat::from_rotation_x(FRAC_PI_2), Vec3::ONE);
     }
+    // The seal on the dais's top.
+    let seal = Vec3::new(0.3, 0.01, 0.3);
+    inlay.add(&Mesh::cylinder(32), Vec3::Y * 0.384, Quat::IDENTITY, seal);
+    let cube = Mesh::cube();
+    let mut line = |p: Vec2, q: Vec2, w: f32, y: f32| {
+        let (d, m) = (q - p, (p + q) * 0.5);
+        let turn = Quat::from_rotation_y(-libm::atan2f(d.y, d.x));
+        inlay.add(&cube, Vec3::new(m.x, y * 0.5, m.y), turn, Vec3::new(d.length(), y, w));
+    };
     // The star: each point joined to the point two on.
     for k in 0..7 {
         let p = Vec2::from_angle(k as f32 / 7.0 * TAU + FRAC_PI_2) * 2.3;
         let q = Vec2::from_angle((k + 2) as f32 / 7.0 * TAU + FRAC_PI_2) * 2.3;
-        line(lib, p, q, 0.028, 0.007);
+        line(p, q, 0.028, 0.007);
     }
     // Runes: a stave and a stroke or two each, standing round between the rings.
     let mut r = StdRng::seed_from_u64(0x5275_6e65);
@@ -428,23 +457,58 @@ fn rune_circle(lib: &mut Library, f: &RoomFrame) {
         let c = Vec2::from_angle(t) * 2.62;
         let up = Vec2::from_angle(t) * 0.15;
         let side = Vec2::new(-up.y, up.x);
-        line(lib, c - up, c + up, 0.022, 0.006);
+        line(c - up, c + up, 0.022, 0.006);
         for _ in 0..r.gen_range(1..3) {
             let a = r.gen_range(-1.0..1.0f32);
             let b = r.gen_range(-1.0..1.0f32);
             let s = if r.gen_bool(0.5) { 1.0 } else { -1.0 };
-            line(lib, c + up * a, c + up * b + side * s * 0.6, 0.02, 0.0065);
+            line(c + up * a, c + up * b + side * s * 0.6, 0.02, 0.0065);
         }
     }
+    let middle = f.at(0.0, WARD, 0.0);
+    let inlay = lib.shape(inlay).at(middle, f.turn(), kind::EMISSIVE, RUNE);
+    // Found by two flat boxes on the floor, square and turned an eighth: an octagon
+    // close round it. Either wakes it (a mover each, one riding the other).
+    let wakes = Kick::Flares { glow: 2.0, secs: 2.5 };
+    let mut m = None;
+    for turn in [0.0, FRAC_PI_4] {
+        let floor = Touchable::new(
+            "The rune circle",
+            "wake it",
+            middle + Vec3::Y * 0.01,
+            Vec3::new(5.9, 0.02, 5.9),
+        );
+        let t = lib.touchable(floor.turned(f.turn() * Quat::from_rotation_y(turn)));
+        let wake = lib.mover(middle, Motion::Still, 0.0, m);
+        lib.reacting(wake, Reacts::new(t, wakes));
+        m = Some(wake);
+        lib.sparks(Sparks {
+            rgba: [0.7, 0.45, 1.0, 2.5],
+            size: Vec3::splat(0.018),
+            spread: Vec3::new(2.0, 0.0, 2.0),
+            vel: Vec3::Y * 0.5,
+            jitter: Vec3::new(0.1, 0.2, 0.1),
+            lift: 0.1,
+            drag: 0.8,
+            life: 1.8,
+            rate: 70.0,
+            lasts: Some(0.8),
+            ..Sparks::burst(When::Touched(t), middle + Vec3::Y * 0.05)
+        });
+        let hum = Cue::new(When::Touched(t), Sfx::Bell, middle + Vec3::Y * 0.5, 0.3);
+        lib.cue(hum.pitched(Pitch::Step(0)));
+    }
+    let m = m.expect("woken");
+    lib.moving(m, inlay);
+    lib.light_riding(m, f.at(0.0, WARD, 1.4), 7.5, [0.65, 0.4, 1.0], 1.1, LightKind::Static);
 }
 
 /// A ring of runes round the old circle, an inlay of light laid as one piece: once the
 /// room is in order it spreads out from the dais across the floor and settles there.
 fn outer_runes(lib: &mut Library, f: &RoomFrame) {
     let h = 0.0028;
-    let circle = |r: f32| -> Vec<Vec2> { (0..128).map(|k| Vec2::from_angle(k as f32 / 128.0 * TAU) * r).collect() };
     let mut runes = Mesh::default();
-    let ring = Mesh::ring(&circle(3.47), &circle(3.43), h);
+    let ring = Mesh::ring(&circle(3.47, 128), &circle(3.43, 128), h);
     runes.add(&ring, Vec3::ZERO, Quat::from_rotation_x(FRAC_PI_2), Vec3::ONE);
     let cube = Mesh::cube();
     let mut line = |p: Vec2, q: Vec2, w: f32| {
@@ -638,8 +702,10 @@ fn lectern(lib: &mut Library, f: &RoomFrame, s: f32, o: f32, k: usize) {
         turn: Quat::IDENTITY,
         scale: 0.0,
     };
-    let chain = lib.mover(from.lerp(to, 0.5), Motion::Still, 0.0, None);
+    let mid = from.lerp(to, 0.5);
+    let chain = lib.mover(mid, Motion::Still, 0.0, None);
     lib.awaiting(chain, Awaits::new(fin, slips).after(opens - 1.4).over(1.4));
+    let rattle = lib.mover(mid, Motion::Still, 0.0, Some(chain));
     for i in 0..links {
         let t = (i as f32 + 0.5) / links as f32;
         // A little sag in the middle; each link turned square to the last.
@@ -647,7 +713,7 @@ fn lectern(lib: &mut Library, f: &RoomFrame, s: f32, o: f32, k: usize) {
         let twist =
             Quat::from_rotation_arc(Vec3::Z, dir) * Quat::from_rotation_z(if i % 2 == 0 { 0.0 } else { FRAC_PI_2 });
         lib.moving(
-            chain,
+            rattle,
             link.sized(Vec3::new(0.04, 0.01, 0.075))
                 .inst(p, twist, kind::METAL, [0.3, 0.3, 0.32, 1.0]),
         );
@@ -658,6 +724,32 @@ fn lectern(lib: &mut Library, f: &RoomFrame, s: f32, o: f32, k: usize) {
         kind::METAL,
         IRON,
     ));
+    // Touched while it is chained, the grimoire strains at its chain: it shudders on
+    // the desk, knocking, and the chain twists and rattles. Found over the whole desk,
+    // as the lectern's guard hides all but the book's top from the aim.
+    let shut = Touchable::new(
+        "A chained grimoire",
+        "rattle its chain",
+        point(Vec3::new(0.0, -0.01, 0.02)),
+        Vec3::new(0.64, 0.14, 0.5),
+    );
+    let t = lib.touchable(shut.turned(turn).riding(chain));
+    let shudders = Kick::Ring {
+        axis: turn * Vec3::Y,
+        amp: 0.07,
+        period: 0.17,
+        secs: 0.8,
+    };
+    lib.reacting(base, Reacts::new(t, shudders));
+    let twists = Kick::Ring {
+        axis: dir,
+        amp: 0.5,
+        period: 0.2,
+        secs: 1.2,
+    };
+    lib.reacting(rattle, Reacts::new(t, twists));
+    lib.cue(Cue::new(When::Touched(t), Sfx::Knock, point(Vec3::ZERO), 0.45));
+    lib.cue(Cue::new(When::Touched(t), Sfx::Creak, mid, 0.3).after(0.08));
     if k.is_multiple_of(2) {
         // A guttering candle on an iron pricket, its flame. As the book opens beside it,
         // it rises off the desk to float over the pages, bobbing a little.
