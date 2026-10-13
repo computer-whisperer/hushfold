@@ -10,10 +10,14 @@
 //! ship comes about, leaves the map table and sails round the globe from then on. A
 //! little globe rises on the cornice by each category's sign as the category is
 //! finished.
+//!
+//! The great globe can be spun, and the ship rocked on its swell by a touch or a
+//! thrown book.
 
 use super::*;
 use crate::audio::Sfx;
 use crate::gfx::Vertex;
+use crate::library::touch::{Kick, Reacts, Touchable};
 use std::f32::consts::{FRAC_PI_2, FRAC_PI_4, PI};
 
 /// Where the dividers between the side alcoves stand (the middle of each one's
@@ -819,7 +823,9 @@ fn globe(lib: &mut Library, f: &RoomFrame) {
             0.045,
         ));
     }
-    // The ball and what stands on it, turning once in two minutes.
+    // The ball and what stands on it, turning once in two minutes. Spun by hand it
+    // whirrs round on its bearings, slowing to its own pace again, and its seas
+    // brighten as it goes.
     let axis = tilt * Vec3::Y;
     let m = lib.mover(
         centre,
@@ -830,17 +836,32 @@ fn globe(lib: &mut Library, f: &RoomFrame) {
         0.0,
         None,
     );
+    let spun = lib.touchable(Touchable::new(
+        "The great globe",
+        "spin it",
+        centre,
+        Vec3::splat(2.0 * r),
+    ));
+    let spin = Kick::Spin {
+        axis,
+        angle: 1.5 * TAU,
+        secs: 8.0,
+    };
+    lib.reacting(m, Reacts::new(spun, spin));
+    lib.cue(Cue::new(When::Touched(spun), Sfx::Whirr, centre, 0.5));
+    let seas = lib.mover(centre, Motion::Still, 0.0, Some(m));
+    lib.reacting(seas, Reacts::new(spun, Kick::Flares { glow: 1.8, secs: 6.0 }));
     let ball = lib.shape(Mesh::sphere(64));
     lib.moving(
-        m,
+        seas,
         ball.sized(Vec3::splat(2.0 * r))
             .inst(centre, tilt, kind::CRYSTAL, [0.015, 0.07, 0.13, 0.45]),
     );
     let (lands, ice) = lands_of_the_globe(r);
     let lands = lib.shape(lands);
-    lib.moving(m, lands.at(centre, tilt, kind::CRYSTAL, [0.34, 0.31, 0.17, 0.15]));
+    lib.moving(seas, lands.at(centre, tilt, kind::CRYSTAL, [0.34, 0.31, 0.17, 0.15]));
     let ice = lib.shape(ice);
-    lib.moving(m, ice.at(centre, tilt, kind::CRYSTAL, [0.62, 0.66, 0.66, 0.2]));
+    lib.moving(seas, ice.at(centre, tilt, kind::CRYSTAL, [0.62, 0.66, 0.66, 0.2]));
     // Once the room is finished its lines rise out of the seas (from inside the ball)
     // and turn with it, a warm light comes up over it, and motes drift about it.
     let fin = Finish::Room(f.dept);
@@ -1211,6 +1232,23 @@ fn ship(lib: &mut Library, f: &RoomFrame) {
     };
     let voyage = voyage(lib, f, s.at, s.q * Vec3::X);
     let m = lib.mover(s.at, swell, 0.0, Some(voyage));
+    // Touched, or struck by a thrown book, it rolls on its swell and rights itself,
+    // its timbers creaking (and goes on doing so as it sails round the globe).
+    let hit = Touchable::new(
+        "A model ship",
+        "rock it",
+        p(Vec3::new(0.18, 0.37, 0.0)),
+        Vec3::new(1.3, 0.95, 0.46),
+    );
+    let rocked = lib.touchable(hit.turned(s.q).struck().riding(m));
+    let roll = Kick::Ring {
+        axis: s.q * Vec3::X,
+        amp: 0.2,
+        period: 2.4,
+        secs: 6.0,
+    };
+    lib.reacting(m, Reacts::new(rocked, roll));
+    lib.cue(Cue::new(When::Touched(rocked), Sfx::Creak, s.at, 0.35));
     let (stern, bow) = (-0.42f32, 0.44f32);
     let deck = |x: f32| {
         let t = (x - stern) / (bow - stern) * 2.0 - 1.0;
@@ -1297,6 +1335,13 @@ fn ship(lib: &mut Library, f: &RoomFrame) {
         period: 4.5,
     };
     let pennant = lib.mover(p(head), stream, 1.3, Some(m));
+    let flick = Kick::Ring {
+        axis: s.q * Vec3::Y,
+        amp: 0.45,
+        period: 0.9,
+        secs: 3.0,
+    };
+    lib.reacting(pennant, Reacts::new(rocked, flick).after(0.2));
     lib.moving(
         pennant,
         Inst::new(
