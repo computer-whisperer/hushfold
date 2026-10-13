@@ -9,10 +9,16 @@
 //! side is filled; once the room is in order the fire leaps up and settles fuller, the
 //! kettle sings, and a cat comes to sleep in the chair by the knitting.
 //!
+//! Touched, the room answers: the fire poked flares and throws sparks up the flue, the
+//! spinning wheel runs on when spun, the knitting pauses to hold its work up, the
+//! armchairs and the sofa are sat in, and the cat, once it has come, purrs when petted
+//! (and has the chair by the knitting to itself).
+//!
 //! The candles, flames and turned pieces the top floor's rooms share are made here.
 
 use super::*;
 use crate::audio::Sfx;
+use crate::library::touch::{Does, Kick, Reacts, Touchable};
 use std::f32::consts::{FRAC_PI_2, PI};
 
 /// A wall case's depth from the wall to its face.
@@ -26,6 +32,10 @@ const SCREEN_A: f32 = RoomFrame::A_HALF - WALL_D - 1.5 - 2.0 * UNIT_PITCH;
 /// The chimney breast's half-width and how far it stands out from the far wall.
 const BREAST: f32 = 1.9;
 const BREAST_D: f32 = 0.5;
+/// How far out the fire burns on the hearth (its logs' middle).
+const FIRE_O: f32 = RoomFrame::O_FAR - 0.27;
+/// The eye's height over the floor sitting in an armchair or on the sofa.
+const SEATED_EYE: f32 = 1.2;
 const STONE_WARM: [f32; 3] = [0.46, 0.4, 0.34];
 const SOOT: [f32; 3] = [0.05, 0.04, 0.035];
 const IRON: [f32; 3] = [0.1, 0.1, 0.11];
@@ -35,7 +45,7 @@ const CHINA: [f32; 3] = [0.85, 0.85, 0.8];
 const UPHOLSTERY: [f32; 3] = [0.28, 0.065, 0.05];
 const GREEN_CLOTH: [f32; 3] = [0.14, 0.26, 0.14];
 /// Candle wax, and a candle's flame: its colour and brightness.
-pub(super) const WAX: [f32; 3] = [0.85, 0.8, 0.65];
+const WAX: [f32; 3] = [0.85, 0.8, 0.65];
 pub(super) const FLAME: [f32; 4] = [1.0, 0.62, 0.25, 4.0];
 
 pub(super) fn furnish(lib: &mut Library, frame: &RoomFrame, rng: &mut StdRng, titles: &mut HashSet<String>) {
@@ -48,18 +58,33 @@ pub(super) fn furnish(lib: &mut Library, frame: &RoomFrame, rng: &mut StdRng, ti
     walls(lib, frame);
     fireplace(lib, frame);
     let far = RoomFrame::O_FAR;
+    // The fireside chairs are sat in looking into the fire.
     for s in [-1.0f32, 1.0] {
-        armchair(lib, frame, s * 1.2, far - 2.7, -s, UPHOLSTERY);
+        let (a, o) = (s * 1.2, far - 2.7);
+        let fire = frame.at(0.0, FIRE_O, 0.0) - frame.at(a, o, 0.0);
+        let chair = armchair(lib, frame, a, o, -s, UPHOLSTERY, fire);
+        sittable(lib, chair);
     }
     tea_table(lib, frame, 0.0, far - 2.75);
-    sofa(lib, frame, 0.0, 23.1);
+    let sofa = sofa(lib, frame, 0.0, 23.1);
+    sittable(lib, sofa);
     rugs(lib, frame);
-    // Reading corners either side of the inglenook.
-    armchair(lib, frame, -8.3, 26.6, 1.0, GREEN_CLOTH);
+    // Reading corners either side of the inglenook. The chair by the knitting is sat in
+    // until the cat comes to sleep in it, once the room is in order.
+    let chair = armchair(lib, frame, -8.3, 26.6, 1.0, GREEN_CLOTH, frame.across());
+    let taken = Change::Shifts {
+        by: Vec3::ZERO,
+        turn: Quat::IDENTITY,
+        scale: 0.0,
+    };
+    let fin = Finish::Room(frame.dept);
+    let free = lib.waiter(chair.at, Awaits::new(fin, taken).after(1.5).over(0.3));
+    sittable(lib, chair.riding(free));
     sleeping_cat(lib, frame, -8.3, 26.6, 1.0);
     lamp_table(lib, frame, -8.3, 25.45);
     knitting(lib, frame, -7.35, 26.3);
-    armchair(lib, frame, 8.3, 27.4, -1.0, GREEN_CLOTH);
+    let chair = armchair(lib, frame, 8.3, 27.4, -1.0, GREEN_CLOTH, -frame.across());
+    sittable(lib, chair);
     lamp_table(lib, frame, 8.3, 28.55);
     spinning_wheel(lib, frame, 7.9, 24.4);
     barrel(lib, frame, -6.2, 14.75);
@@ -416,7 +441,7 @@ fn fireplace(lib: &mut Library, frame: &RoomFrame) {
         [0.12, 0.09, 0.07],
     ));
     // Firedogs with brass knobs, logs, embers, the fire and its smoke.
-    let fire_o = far - 0.27;
+    let fire_o = FIRE_O;
     let knob = lib.shape(Mesh::sphere(12));
     for s in [-1.0f32, 1.0] {
         let x = s * 0.5;
@@ -460,6 +485,10 @@ fn fireplace(lib: &mut Library, frame: &RoomFrame) {
             [0.12, 0.06, 0.03, 1.0],
         ));
     }
+    // The embers, a broad body of flame over the logs, a tongue either side, and the
+    // light they throw, flaring together when the fire is poked.
+    let logs = frame.at(0.0, fire_o, 0.12);
+    let burning = lib.mover(logs, Motion::Still, 0.0, None);
     let mut embers = piece(
         frame,
         (-0.55, 0.55),
@@ -470,22 +499,30 @@ fn fireplace(lib: &mut Library, frame: &RoomFrame) {
     );
     embers.color[3] = 1.6;
     embers.param = 1;
-    lib.decor(embers);
-    // A broad body of flame over the logs, a tongue either side.
+    lib.moving(burning, embers);
     for (da, d_o, w, tall, yaw) in [
         (0.0f32, 0.0f32, 0.95f32, 0.72f32, 0.0f32),
         (-0.34, 0.03, 0.42, 0.5, 0.35),
         (0.32, -0.02, 0.4, 0.56, -0.3),
     ] {
-        lib.translucent(Inst::new(
+        let tongue = Inst::new(
             frame.at(da, fire_o + d_o, 0.12 + tall * 0.5),
             q * Quat::from_rotation_y(yaw),
             Vec3::new(w, tall, 0.34),
             kind::FIRE,
             [1.0, 0.48, 0.14, 1.5],
             1,
-        ));
+        );
+        lib.moving(burning, tongue);
     }
+    lib.light_riding(
+        burning,
+        frame.at(0.0, face - 0.6, 0.8),
+        10.0,
+        [1.0, 0.55, 0.22],
+        2.0,
+        LightKind::Flicker,
+    );
     lib.translucent(Inst::new(
         frame.at(0.0, far - 0.25, 1.08),
         q,
@@ -494,13 +531,53 @@ fn fireplace(lib: &mut Library, frame: &RoomFrame) {
         [0.3, 0.28, 0.27, 0.6],
         0,
     ));
-    lib.light(
-        frame.at(0.0, face - 0.6, 0.8),
-        10.0,
-        [1.0, 0.55, 0.22],
-        2.0,
-        LightKind::Flicker,
+    // Poked, it flares and sparks fly up the flue, and a tongue of flame leaps up out
+    // of the embers and sinks back: it waits under the hearth, where it is not seen
+    // (flames are drawn only short of what is in front of them).
+    let poke = Touchable::new(
+        "The fire",
+        "poke it",
+        frame.at(0.0, fire_o, 0.42),
+        frame.size(1.1, 0.7, 0.44),
     );
+    let t = lib.touchable(poke);
+    lib.reacting(burning, Reacts::new(t, Kick::Flares { glow: 1.6, secs: 2.5 }));
+    let (leap_w, leap_h) = (0.7, 1.0);
+    let under = frame.at(0.0, fire_o, -0.02 - leap_h * 0.5);
+    let leap = lib.mover(under, Motion::Still, 0.0, None);
+    lib.moving(
+        leap,
+        Inst::new(
+            under,
+            q,
+            Vec3::new(leap_w, leap_h, 0.3),
+            kind::FIRE,
+            [1.0, 0.5, 0.16, 1.6],
+            1,
+        ),
+    );
+    let leaps = Kick::Goes {
+        by: Vec3::Y * (leap_h + 0.05),
+        turn: Quat::IDENTITY,
+        secs: 0.6,
+        hold: 0.3,
+    };
+    lib.reacting(leap, Reacts::new(t, leaps));
+    lib.sparks(Sparks {
+        lasts: Some(0.6),
+        spread: frame.size(0.35, 0.06, 0.1),
+        rate: 60.0,
+        vel: Vec3::Y * 1.4,
+        jitter: Vec3::new(0.3, 0.5, 0.3),
+        lift: 0.6,
+        drag: 0.8,
+        wander: 1.2,
+        life: 1.4,
+        rgba: [1.6, 0.55, 0.12, 3.0],
+        size: Vec3::splat(0.016),
+        ..Sparks::burst(When::Touched(t), frame.at(0.0, fire_o - 0.05, 0.35))
+    });
+    lib.cue(Cue::new(When::Touched(t), Sfx::Stoke, logs, 0.5));
     // A kettle on a crane over the fire.
     let iron = rgba(IRON, 1.0);
     let pivot = frame.at(-open + 0.08, fire_o, 0.0);
@@ -525,7 +602,6 @@ fn fireplace(lib: &mut Library, frame: &RoomFrame) {
     // sinks back, leaving it burning fuller than before and the room the warmer for it;
     // the kettle over it begins to sing.
     let fin = Finish::Room(frame.dept);
-    let logs = frame.at(0.0, fire_o, 0.12);
     let tongue = |w: f32, tall: f32, glow: f32| {
         Inst::new(
             logs + Vec3::Y * (tall * 0.5),
@@ -795,9 +871,16 @@ fn mantel_clock(lib: &mut Library, frame: &RoomFrame, p: Vec3, n: Vec3) {
     );
 }
 
+/// `t` laid down to be sat in, creaking as it takes the weight.
+fn sittable(lib: &mut Library, t: Touchable) {
+    let i = lib.touchable(t);
+    lib.cue(Cue::new(When::Touched(i), Sfx::Creak, t.at, 0.4));
+}
+
 /// An armchair at `a`, `o` facing along `facing` (±1, across the room): a seat,
-/// a high back, rolled arms and turned feet, upholstered in `rgb`.
-fn armchair(lib: &mut Library, frame: &RoomFrame, a: f32, o: f32, facing: f32, rgb: [f32; 3]) {
+/// a high back, rolled arms and turned feet, upholstered in `rgb`. Gives its seat to
+/// lay down with `sittable`, sat in looking along `look`.
+fn armchair(lib: &mut Library, frame: &RoomFrame, a: f32, o: f32, facing: f32, rgb: [f32; 3], look: Vec3) -> Touchable {
     // Laid out with the chair facing +x (across), then turned.
     let q = frame.turn()
         * if facing > 0.0 {
@@ -871,6 +954,13 @@ fn armchair(lib: &mut Library, frame: &RoomFrame, a: f32, o: f32, facing: f32, r
         }
     }
     guard(lib, frame, (a - 0.45, a + 0.45), (o - 0.47, o + 0.47), 1.35);
+    // Found where its guard is, so the aim meets it there; the eye over the seat a
+    // little before the back.
+    let sit = Does::Sit {
+        eye: c + q * Vec3::new(-0.06, SEATED_EYE, 0.0),
+        facing: look,
+    };
+    Touchable::new("An armchair", "sit", c + Vec3::Y * 0.675, frame.size(0.9, 1.35, 0.94)).does(sit)
 }
 
 /// A ginger cat curled asleep in the chair at `a`, `o` (facing as `armchair`), once the
@@ -911,15 +1001,29 @@ fn sleeping_cat(lib: &mut Library, frame: &RoomFrame, a: f32, o: f32, facing: f3
             fur,
         ),
     );
+    // Its tail round in front of it, swishing about its root when it is petted.
+    let tail: Vec<Vec3> = (0..=12)
+        .map(|k| {
+            let t = k as f32 / 12.0;
+            let th = -2.4 + t * 2.7;
+            on(Vec3::new(0.2 * libm::cosf(th), 0.05 + 0.02 * t, 0.18 * libm::sinf(th)))
+        })
+        .collect();
+    let swish = lib.mover(tail[0], Motion::Still, 0.0, Some(m));
+    let tail = lib.shape(Mesh::sweep(&tail, &[0.03, 0.018], &circle(1.0, 8), true));
+    lib.moving(swish, tail.at(Vec3::ZERO, Quat::IDENTITY, kind::CLOTH, fur));
+    // Its head, which it lifts and turns toward the chair's front when it is petted.
     let head = on(Vec3::new(0.12, 0.12, 0.09));
     let look = q * Quat::from_rotation_y(-0.5);
+    let neck = head + look * (Vec3::new(-0.05, -0.03, 0.0) * 1.15);
+    let nod = lib.mover(neck, Motion::Still, 0.0, Some(m));
     lib.moving(
-        m,
+        nod,
         ball.sized(Vec3::new(0.12, 0.1, 0.12) * 1.15)
             .inst(head, look, kind::CLOTH, fur),
     );
     lib.moving(
-        m,
+        nod,
         ball.sized(Vec3::new(0.05, 0.04, 0.06) * 1.15).inst(
             head + look * Vec3::new(0.058, -0.023, 0.0),
             look,
@@ -930,7 +1034,7 @@ fn sleeping_cat(lib: &mut Library, frame: &RoomFrame, a: f32, o: f32, facing: f3
     let ear = lib.shape(Mesh::cone(8));
     for s in [-1.0f32, 1.0] {
         lib.moving(
-            m,
+            nod,
             ear.sized(Vec3::new(0.035, 0.05, 0.022) * 1.15).inst(
                 head + look * (Vec3::new(-0.01, 0.055, s * 0.035) * 1.15),
                 look * Quat::from_rotation_x(s * 0.3),
@@ -939,16 +1043,54 @@ fn sleeping_cat(lib: &mut Library, frame: &RoomFrame, a: f32, o: f32, facing: f3
             ),
         );
     }
-    // Its tail round in front of it.
-    let tail: Vec<Vec3> = (0..=12)
-        .map(|k| {
-            let t = k as f32 / 12.0;
-            let th = -2.4 + t * 2.7;
-            on(Vec3::new(0.2 * libm::cosf(th), 0.05 + 0.02 * t, 0.18 * libm::sinf(th)))
-        })
-        .collect();
-    let tail = lib.shape(Mesh::sweep(&tail, &[0.03, 0.018], &circle(1.0, 8), true));
-    lib.moving(m, tail.at(Vec3::ZERO, Quat::IDENTITY, kind::CLOTH, fur));
+    // Petted once it has come (not there to touch till then), it purrs: a deep slow
+    // breath, its head lifting toward you, its tail swishing, a few warm motes.
+    let c = frame.at(a, o, 0.0);
+    let pet = Touchable::new(
+        "A ginger cat",
+        "pet it",
+        c + q * Vec3::new(0.125, 0.825, 0.0),
+        Vec3::new(0.65, 0.65, 0.6),
+    )
+    .turned(q)
+    .riding(m);
+    let t = lib.touchable(pet);
+    let breath = Kick::Goes {
+        by: Vec3::Y * 0.012,
+        turn: Quat::IDENTITY,
+        secs: 1.4,
+        hold: 0.6,
+    };
+    lib.reacting(m, Reacts::new(t, breath));
+    let lift = Kick::Goes {
+        by: Vec3::ZERO,
+        turn: Quat::from_rotation_y(0.55) * Quat::from_axis_angle(look * Vec3::Z, 0.45),
+        secs: 0.9,
+        hold: 2.2,
+    };
+    lib.reacting(nod, Reacts::new(t, lift).after(0.2));
+    let flick = Kick::Ring {
+        axis: Vec3::Y,
+        amp: 0.22,
+        period: 2.2,
+        secs: 3.5,
+    };
+    lib.reacting(swish, Reacts::new(t, flick).after(0.5));
+    lib.cue(Cue::new(When::Touched(t), Sfx::Purr, seat + Vec3::Y * 0.1, 0.45).after(0.15));
+    lib.sparks(Sparks {
+        lasts: Some(0.8),
+        spread: Vec3::new(0.15, 0.05, 0.15),
+        rate: 10.0,
+        vel: Vec3::Y * 0.12,
+        jitter: Vec3::splat(0.08),
+        lift: 0.02,
+        drag: 0.5,
+        wander: 0.2,
+        life: 2.2,
+        rgba: [1.4, 0.95, 0.5, 1.5],
+        size: Vec3::splat(0.01),
+        ..Sparks::burst(When::Touched(t), seat + Vec3::Y * 0.25)
+    });
     lib.sparks(Sparks {
         delay: 1.0,
         lasts: Some(2.8),
@@ -965,8 +1107,8 @@ fn sleeping_cat(lib: &mut Library, frame: &RoomFrame, a: f32, o: f32, facing: f3
 }
 
 /// A sofa across the inglenook's mouth at `a`, `o`, facing the fire, on turned feet,
-/// its arms rolled, cushions on it.
-fn sofa(lib: &mut Library, frame: &RoomFrame, a: f32, o: f32) {
+/// its arms rolled, cushions on it. Gives its seat to lay down with `sittable`.
+fn sofa(lib: &mut Library, frame: &RoomFrame, a: f32, o: f32) -> Touchable {
     let (hw, hd) = (1.5, 0.45);
     lib.decor(piece(
         frame,
@@ -1046,6 +1188,13 @@ fn sofa(lib: &mut Library, frame: &RoomFrame, a: f32, o: f32) {
         [0.55, 0.45, 0.3],
     ));
     guard(lib, frame, (a - hw, a + hw), (o - hd - 0.03, o + hd), 1.0);
+    // Sat in at its middle, looking into the fire, found where its guard is.
+    let (lo, hi) = frame.boxed(a - hw, a + hw, o - hd - 0.03, o + hd, 0.0, 1.0);
+    let sit = Does::Sit {
+        eye: frame.at(a, o - 0.08, SEATED_EYE),
+        facing: frame.out(),
+    };
+    Touchable::new("A sofa", "sit", (lo + hi) * 0.5, hi - lo).does(sit)
 }
 
 /// A low round tea table at `a`, `o` on a turned pedestal: a teapot steaming, cups
@@ -1286,6 +1435,22 @@ fn knitting(lib: &mut Library, frame: &RoomFrame, a: f32, o: f32) {
         ],
         8,
     );
+    // Touched, the needles stop crossing: they part and the work is held up a moment, as
+    // if to show you, before they go back to it.
+    let t = lib.touchable(Touchable::new(
+        "A scarf knitting itself",
+        "admire it",
+        hold - Vec3::Y * 0.17,
+        frame.size(0.32, 0.62, 0.2),
+    ));
+    let shown = Kick::Goes {
+        by: Vec3::Y * 0.06,
+        turn: Quat::IDENTITY,
+        secs: 0.6,
+        hold: 2.0,
+    };
+    lib.reacting(held, Reacts::new(t, shown));
+    lib.cue(Cue::new(When::Touched(t), Sfx::Click, hold, 0.25));
     for s in [-1.0f32, 1.0] {
         let tip = hold + q * Vec3::new(s * 0.1, 0.1, 0.0);
         let end = hold + q * Vec3::new(-s * 0.12, -0.08, 0.03 * s);
@@ -1295,6 +1460,13 @@ fn knitting(lib: &mut Library, frame: &RoomFrame, a: f32, o: f32) {
             period: 1.6,
         };
         let m = lib.mover(end, knit, if s < 0.0 { 0.0 } else { 0.8 }, Some(held));
+        let part = Kick::Goes {
+            by: Vec3::ZERO,
+            turn: Quat::from_axis_angle(frame.out(), s * 0.45),
+            secs: 0.5,
+            hold: 2.1,
+        };
+        lib.reacting(m, Reacts::new(t, part));
         let len = (end - tip).length();
         lib.moving(
             m,
@@ -1362,6 +1534,20 @@ fn spinning_wheel(lib: &mut Library, frame: &RoomFrame, a: f32, o: f32) {
     );
     let wheel = lib.shape(m);
     let turning = lib.mover(hub, Motion::Spin { axis, rate: 0.5 }, 0.0, None);
+    // Spun by hand, it runs on a while and slows back to its own pace.
+    let t = lib.touchable(Touchable::new(
+        "A spinning wheel",
+        "spin it",
+        hub,
+        frame.size(0.3, 0.66, 0.66),
+    ));
+    let spun = Kick::Spin {
+        axis,
+        angle: 6.0 * PI,
+        secs: 6.0,
+    };
+    lib.reacting(turning, Reacts::new(t, spun));
+    lib.cue(Cue::new(When::Touched(t), Sfx::Whirr, hub, 0.35));
     lib.moving(
         turning,
         wheel
@@ -1574,6 +1760,32 @@ fn ceiling(lib: &mut Library, frame: &RoomFrame) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::library::motion::{Now, pose};
+
+    /// The cat can't be petted before it comes, and once it sleeps in the chair by the
+    /// knitting that chair is no longer sat in.
+    #[test]
+    fn the_cat_takes_the_chair_by_the_knitting() {
+        let lib = Library::generate(Layout::Great, crate::game::SEED);
+        let cat = *(lib.touchables.iter())
+            .find(|t| t.name == "A ginger cat")
+            .expect("the Hearth Library has its cat");
+        let chair = *(lib.touchables.iter())
+            .find(|t| matches!(t.does, Does::Sit { .. }) && t.rides.is_some() && t.at.distance(cat.at) < 0.5)
+            .expect("the chair by the knitting is sat in until the cat comes");
+        let room = Finish::Room(dept::HEARTH_LIBRARY);
+        let mut poses = Vec::new();
+        for since in [None, Some(10.0)] {
+            pose(
+                &lib.movers,
+                &Now::at(100.0, &move |f| (f == room).then_some(since).flatten()),
+                &mut poses,
+            );
+            let there = |t: &Touchable| t.rides.is_none_or(|m| t.posed(&poses[m as usize]).is_some());
+            assert_eq!(there(&cat), since.is_some(), "{since:?}");
+            assert_eq!(there(&chair), since.is_none(), "{since:?}");
+        }
+    }
 
     /// No case side's candle stands in a category's sign, wherever the sign hangs: over
     /// a case, or between two where a category stands in parts apart.
