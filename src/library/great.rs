@@ -4,7 +4,7 @@
 
 use super::kit::RAIL_T;
 use super::rooms;
-use super::touch::{Kick, Reacts, Touchable};
+use super::touch::{Does, Kick, Reacts, Touchable};
 use super::*;
 use crate::audio::Sfx;
 use std::f32::consts::{FRAC_PI_2, FRAC_PI_4, PI};
@@ -370,9 +370,9 @@ impl Library {
 
     /// The atrium's walls with their doors (each in a stone frame with its
     /// department's sign), the galleries' fronts, railings and lamps, the beams under
-    /// its ceilings, the well's piers and its floating lanterns, the reading floor at
-    /// the bottom of the well, and what waits in it for the rooms, the storeys and the
-    /// whole library to be put in order.
+    /// its ceilings, the well's piers, the familiars' bell and the floating lanterns,
+    /// the reading floor at the bottom of the well, and what waits in it for the rooms,
+    /// the storeys and the whole library to be put in order.
     fn build_atrium(&mut self, newels: &mut Vec<Vec3>) {
         for l in 0..STOREYS {
             let y = floor_y(l);
@@ -439,6 +439,9 @@ impl Library {
         for (sx, sz) in [(-1.0f32, -1.0f32), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)] {
             self.pier(Vec3::new(sx * WELL, 0.0, sz * WELL), roof, &floors, ROOM_H);
         }
+        // On the face of the north-east pier toward the spawn and the east stairs' foot,
+        // between the reading floor and the first two rooms' doors.
+        self.familiars_bell(Vec3::new(WELL, 2.8, -WELL + 0.35), Vec3::Z);
         self.floating_lanterns();
         for l in 0..STOREYS {
             self.festoons(l);
@@ -702,8 +705,8 @@ impl Library {
 
     /// The atrium face of the wall on side `si` of `level`: pilasters on pedestals, a
     /// blind arch between each pair with a banner in the colour of the wall's
-    /// department hung in it, panelling between the pedestals, sconces by the door and
-    /// a cornice under the ceiling.
+    /// department hung in it (or the storey's plan), panelling between the pedestals,
+    /// sconces by the door and a cornice under the ceiling.
     fn dress_wall(&mut self, level: usize, si: usize) {
         let side = SIDES[si];
         let y = floor_y(level);
@@ -720,13 +723,25 @@ impl Library {
             faces.extend([p - 0.25, p + 0.25]);
         }
         faces.push(FACE - 0.5);
+        // Where you arrive on a storey, a plan of it: in the arch across the walk from
+        // the head of a flight, in place of its banner; on the ground floor, beside a
+        // flight's foot on the stretch of wall its door moved off.
+        let head = STAIRWAYS.iter().any(|f| f.side == si && f.level + 1 == level);
         for (b, bay) in faces.chunks(2).enumerate() {
             let (l, r) = (bay[0], bay[1]);
             if r > d - PORTAL_HALF && l < d + PORTAL_HALF {
                 continue;
             }
-            self.banner(side, (l + r) * 0.5, y + 4.15, colour, (level * 4 + si) * 7 + b);
+            let c = (l + r) * 0.5;
+            if head && c > STAIR_HALF_RUN && c < WELL {
+                self.plan(level, side.at3(c, FACE - 0.012, y + PLAN_Y), -side.out3());
+            } else {
+                self.banner(side, c, y + 4.15, colour, (level * 4 + si) * 7 + b);
+            }
             self.blind_arch(side, (l, r), y);
+        }
+        if level == 0 && d != 0.0 {
+            self.plan(level, side.at3(d + 4.6, FACE, y + PLAN_Y), -side.out3());
         }
         // Panelling between the pedestals (the corner piers', the pilasters' and the
         // door frame's), each length running a little into what it meets.
@@ -1566,6 +1581,267 @@ impl Library {
         (self.shape(metal), self.shape(Mesh::lathe(&globe, 32)))
     }
 }
+
+/// The atrium's comforts: a bell that calls the familiars home, and a plan of each
+/// storey where you arrive on it.
+impl Library {
+    /// A brass bell hung on a scrolled bracket from a pier's face (at `face`, where the
+    /// bracket's arm meets it, facing `n`), its mouth above anyone's head. Rung, it
+    /// swings across the face and dies away, striking twice, a puff of glints going out
+    /// from it, and every familiar at its post comes home.
+    fn familiars_bell(&mut self, face: Vec3, n: Vec3) {
+        // Made in the face's frame: x across it, y up, z out of it.
+        let rot = Quat::from_mat3(&Mat3::from_cols(Vec3::Y.cross(n), Vec3::Y, n));
+        let at = |x: f32, y: f32, z: f32| face + rot * Vec3::new(x, y, z);
+        let brass = rgba(BRASS, 1.0);
+        let mut bracket = Mesh::default();
+        // Roses on the face where the arm and its brace meet it.
+        let rose = [(0.0, 0.0), (0.06, 0.0), (0.06, 0.008), (0.04, 0.016), (0.0, 0.022)];
+        for y in [0.0, -0.34] {
+            let rose = Mesh::lathe(&rose, 16);
+            bracket.add(&rose, Vec3::Y * y, Quat::from_rotation_x(FRAC_PI_2), Vec3::ONE);
+        }
+        let arm = Mesh::rod(Vec3::Z * 0.01, Vec3::Z * 0.5, 0.026, 10);
+        bracket.add(&arm, Vec3::ZERO, Quat::IDENTITY, Vec3::ONE);
+        bracket.add(&Mesh::sphere(10), Vec3::Z * 0.515, Quat::IDENTITY, Vec3::splat(0.045));
+        // The brace: a quarter round from the lower rose up under the arm, thickening.
+        let brace: Vec<Vec3> = (0..=12)
+            .map(|k| {
+                let a = PI - k as f32 / 12.0 * FRAC_PI_2;
+                Vec3::new(0.0, -0.34 + 0.34 * libm::sinf(a), 0.35 + 0.34 * libm::cosf(a))
+            })
+            .collect();
+        bracket.add(
+            &Mesh::sweep(&brace, &[0.009, 0.013], &circle(1.0, 8), true),
+            Vec3::ZERO,
+            Quat::IDENTITY,
+            Vec3::ONE,
+        );
+        // The strap the bell hangs by.
+        bracket.add(
+            &Mesh::rod(Vec3::new(0.0, 0.0, 0.4), Vec3::new(0.0, -0.065, 0.4), 0.02, 8),
+            Vec3::ZERO,
+            Quat::IDENTITY,
+            Vec3::ONE,
+        );
+        let bracket = self.shape(bracket);
+        self.decor(bracket.at(face, rot, kind::METAL, brass));
+        // The bell, from the inside of its crown down round its lip and up its waist,
+        // with its crown's loop round the pin and its clapper.
+        let pin = at(0.0, -0.055, 0.4);
+        let body = [
+            (0.0, 0.205),
+            (0.06, 0.195),
+            (0.085, 0.13),
+            (0.1, 0.05),
+            (0.117, 0.012),
+            (0.13, 0.0),
+            (0.142, 0.012),
+            (0.135, 0.04),
+            (0.112, 0.085),
+            (0.096, 0.14),
+            (0.09, 0.19),
+            (0.07, 0.225),
+            (0.04, 0.24),
+            (0.0, 0.245),
+        ];
+        let mut bell = Mesh::lathe(&body, 32);
+        bell.add(
+            &Mesh::torus(0.3, 16, 6),
+            Vec3::Y * 0.27,
+            Quat::from_rotation_x(FRAC_PI_2),
+            Vec3::splat(0.022),
+        );
+        bell.add(
+            &Mesh::rod(Vec3::Y * 0.2, Vec3::Y * 0.04, 0.012, 6),
+            Vec3::ZERO,
+            Quat::IDENTITY,
+            Vec3::ONE,
+        );
+        bell.add(&Mesh::sphere(10), Vec3::Y * 0.035, Quat::IDENTITY, Vec3::splat(0.045));
+        let bell = self.shape(bell);
+        let swing = self.mover(pin, Motion::Still, 0.0, None);
+        let foot = at(0.0, -0.33, 0.4);
+        self.moving(swing, bell.at(foot, rot, kind::METAL, rgba([0.62, 0.44, 0.16], 1.0)));
+        let t = Touchable::new(
+            "The familiars' bell",
+            "ring them home",
+            at(0.0, -0.19, 0.4),
+            Vec3::splat(0.36),
+        );
+        let t = self.touchable(t.turned(rot).does(Does::Recall));
+        let rings = Kick::Ring {
+            axis: n,
+            amp: 0.38,
+            period: 1.25,
+            secs: 3.0,
+        };
+        self.reacting(swing, Reacts::new(t, rings));
+        let touched = When::Touched(t);
+        let mouth = at(0.0, -0.33, 0.4);
+        self.cue(Cue::new(touched, Sfx::Bell, mouth, 0.55).pitched(Pitch::Step(0)));
+        self.cue(
+            Cue::new(touched, Sfx::Bell, mouth, 0.3)
+                .after(0.62)
+                .pitched(Pitch::Step(0)),
+        );
+        self.sparks(Sparks {
+            lasts: Some(0.4),
+            rate: 40.0,
+            spread: Vec3::splat(0.1),
+            vel: n * 0.5 + Vec3::Y * 0.15,
+            jitter: Vec3::new(0.5, 0.3, 0.5),
+            lift: 0.1,
+            drag: 1.4,
+            life: 1.5,
+            size: Vec3::splat(0.016),
+            ..Sparks::burst(touched, mouth)
+        });
+    }
+
+    /// The plan of storey `level`, hung on a wall facing `n` with the middle of its back
+    /// at `back`: a board painted the night's blue in its gilt frame, the storey inlaid
+    /// on it as it lies before one standing at it (what is beyond the wall at the top):
+    /// the atrium's floor in marble round the well, each room off it a painted panel in
+    /// its colour with its name in gold, as its sign over the door is, and a marble sill
+    /// at its door; the flights' treads in gilt, and a ruby where the plan hangs. A
+    /// gold star comes out over a room's name when it is finished. Touched, it opens
+    /// the plan of the library.
+    fn plan(&mut self, level: usize, back: Vec3, n: Vec3) {
+        let right = (-n).cross(Vec3::Y);
+        let rot = Quat::from_mat3(&Mat3::from_cols(right, Vec3::Y, n));
+        // On the board: `u` across, `v` up from its middle, `z` out from the wall.
+        let board = |u: f32, v: f32, z: f32| back + right * u + Vec3::Y * v + n * z;
+        let (flat, ahead) = (Vec2::new(right.x, right.z), Vec2::new(-n.x, -n.z));
+        let on = |p: Vec2| Vec2::new(p.dot(flat), p.dot(ahead) + PLAN_MID / PLAN_SCALE) * PLAN_SCALE;
+        // A piece of the library's floor plan `(mn, mx)` inlaid from `z.0` to `z.1`.
+        let inlay = |(mn, mx): (Vec2, Vec2), (z0, z1): Span, k: u32, color: [f32; 4]| {
+            let (p, q) = (on(mn), on(mx));
+            let (lo, hi) = (p.min(q), p.max(q));
+            let c = (lo + hi) * 0.5;
+            let size = Vec3::new(hi.x - lo.x, hi.y - lo.y, z1 - z0);
+            Inst::new(board(c.x, c.y, (z0 + z1) * 0.5), rot, size, k, color, 0)
+        };
+        let half = PLAN_BOARD * 0.5;
+        let night = [0.05, 0.07, 0.16, 0.12];
+        self.decor(Inst::new(
+            board(0.0, 0.0, 0.015),
+            rot,
+            PLAN_BOARD.extend(0.03),
+            kind::PLAQUE,
+            night,
+            0,
+        ));
+        let marble = |i: Inst| Inst { param: 1, ..i };
+        let pale = rgba(PALE, 1.0);
+        let e = FACE;
+        for strip in [
+            (Vec2::new(-e, -e), Vec2::new(e, -WELL)),
+            (Vec2::new(-e, WELL), Vec2::new(e, e)),
+            (Vec2::new(-e, -WELL), Vec2::new(-WELL, WELL)),
+            (Vec2::new(WELL, -WELL), Vec2::new(e, WELL)),
+        ] {
+            self.decor(marble(inlay(strip, (0.026, 0.033), kind::STONE, pale)));
+        }
+        let gilt = rgba(GILT, 1.0);
+        let star: Vec<Vec2> = (0..10)
+            .map(|k| {
+                let r = if k % 2 == 0 { 0.025 } else { 0.0105 };
+                Vec2::from_angle(FRAC_PI_2 + k as f32 * PI / 5.0) * r
+            })
+            .collect();
+        let star = self.shape(Mesh::prism(&star, 0.006));
+        for st in STAIRWAYS.iter().filter(|f| f.level == level || f.level + 1 == level) {
+            let side = SIDES[st.side];
+            let treads = 8;
+            for i in 0..treads {
+                let a = -STAIR_HALF_RUN + (i as f32 + 0.5) * 2.0 * STAIR_HALF_RUN / treads as f32;
+                let tread = side.rect(a - 0.17, a + 0.17, WELL + 0.25, WELL + STAIR_W - 0.25);
+                self.decor(inlay(tread, (0.031, 0.0355), kind::METAL, gilt));
+            }
+        }
+        for (si, side) in SIDES.iter().enumerate() {
+            let dept = level * 4 + si;
+            let room = side.rect(-ROOM_HALF + 0.2, ROOM_HALF - 0.2, ATRIUM + 0.2, OUTER - 0.2);
+            let panel = inlay(room, (0.026, 0.036), kind::PLAQUE, rgba(self.dept_colour(dept), 0.12));
+            self.decor(panel);
+            let d = door_a(level, si);
+            let sill = side.rect(d - DOOR_HALF, d + DOOR_HALF, ATRIUM - 0.4, ATRIUM + 0.4);
+            self.decor(marble(inlay(sill, (0.027, 0.0345), kind::STONE, pale)));
+            // Its name across it, or a word a line where it stands narrow on the board.
+            let size = Vec3::from(panel.scale);
+            let name = self.catalog.departments[dept].name.to_uppercase();
+            let lines: Vec<&str> = if size.x >= size.y {
+                vec![&name]
+            } else {
+                name.split(' ').collect()
+            };
+            let middle = Vec3::from(panel.pos) + n * (size.z * 0.5);
+            let pitch = PLAN_NAMES.em * 1.5;
+            for (k, line) in lines.iter().enumerate() {
+                let dy = ((lines.len() - 1) as f32 * 0.5 - k as f32) * pitch;
+                self.inscribe(line, PLAN_NAMES, middle + Vec3::Y * dy, n, size.x - 0.1);
+            }
+            let star_at = middle + Vec3::Y * 0.07 + n * 0.003;
+            self.waiting(
+                star_at,
+                Awaits::new(Finish::Room(dept), GROWS).after(1.0).over(1.5),
+                [star.inst(star_at, rot, kind::EMISSIVE, [1.0, 0.76, 0.36, 1.4])],
+            );
+        }
+        let title = ["GROUND FLOOR", "FIRST FLOOR", "TOP FLOOR"][level];
+        let top = half.y - 0.13;
+        self.inscribe(title, PLAN_TITLE, board(0.0, top, 0.03), n, PLAN_BOARD.x - 0.24);
+        // Where you stand at it, and the same ruby in a corner saying so.
+        let gem = [
+            (0.0, 0.0),
+            (0.5, 0.0),
+            (0.5, 0.1),
+            (0.36, 0.26),
+            (0.22, 0.31),
+            (0.0, 0.31),
+        ];
+        let gem = self.shape(Mesh::lathe(&gem, 8)).sized(Vec3::new(0.036, 0.014, 0.036));
+        let ruby = [1.0, 0.12, 0.1, 1.2];
+        let out = rot * Quat::from_rotation_x(FRAC_PI_2);
+        let stand = back + n * 1.2;
+        let here = on(Vec2::new(stand.x, stand.z));
+        self.decor(gem.at(board(here.x, here.y, 0.033), out, kind::CRYSTAL, ruby));
+        let corner = Vec2::new(-half.x + 0.1, -half.y + 0.16);
+        self.decor(gem.at(board(corner.x, corner.y, 0.03), out, kind::CRYSTAL, ruby));
+        let legend = board(corner.x + 0.13, corner.y, 0.03);
+        let pitch = PLAN_NAMES.em * 1.5;
+        self.inscribe("YOU ARE", PLAN_NAMES, legend + Vec3::Y * pitch * 0.5, n, 0.18);
+        self.inscribe("HERE", PLAN_NAMES, legend - Vec3::Y * pitch * 0.5, n, 0.18);
+        let t = Touchable::new(
+            "A plan of the library",
+            "study it",
+            board(0.0, 0.0, 0.05),
+            PLAN_BOARD.extend(0.1),
+        );
+        let t = self.touchable(t.turned(rot).does(Does::Plan));
+        self.cue(Cue::new(When::Touched(t), Sfx::Page, board(0.0, 0.0, 0.05), 0.35));
+    }
+}
+
+/// The storeys' plans (`Library::plan`): how many metres on the board a metre of the
+/// library takes, the board's size, the height of the middle of the storey's plan on
+/// it (under the title), and of the board's middle up the wall.
+const PLAN_SCALE: f32 = 0.0162;
+const PLAN_BOARD: Vec2 = Vec2::new(1.2, 1.37);
+const PLAN_MID: f32 = -0.084;
+const PLAN_Y: f32 = 1.88;
+/// A plan's title, and the names of the rooms on it.
+const PLAN_TITLE: Style = Style {
+    em: 0.06,
+    tracking: 0.14,
+    ..DEPT_LETTERS
+};
+const PLAN_NAMES: Style = Style {
+    em: 0.031,
+    tracking: 0.06,
+    ..DEPT_LETTERS
+};
 
 /// Where the well's floating lanterns hang: (bearing, how far out, height).
 const FLOATING: [(f32, f32, f32); 6] = [
