@@ -11,6 +11,7 @@
 
 use super::*;
 use crate::audio::Sfx;
+use crate::library::touch::{Kick, Reacts, Touchable};
 use std::f32::consts::{FRAC_PI_2, PI};
 
 /// Clear width of an alcove, between the faces either side of it.
@@ -201,8 +202,17 @@ impl Glassware {
 
     /// A vessel (`glass` and what it holds) standing on `foot`, `w` across, turned
     /// `yaw`, holding `liquid` (a crystal's colour and glow). Once the room is in order
-    /// the liquid kindles brighter, the nearer the athanor the sooner.
-    fn stand(&self, lib: &mut Library, [glass, fill]: [Shape; 2], foot: Vec3, yaw: f32, w: f32, liquid: [f32; 4]) {
+    /// the liquid kindles brighter, the nearer the athanor the sooner. The mover the
+    /// liquid is on.
+    fn stand(
+        &self,
+        lib: &mut Library,
+        [glass, fill]: [Shape; 2],
+        foot: Vec3,
+        yaw: f32,
+        w: f32,
+        liquid: [f32; 4],
+    ) -> u32 {
         let turn = Quat::from_rotation_y(yaw);
         lib.translucent(glass.scaled(w).at(foot, turn, kind::CLEAR, GLASS));
         let bright = 1.0 + 2.0 * liquid[3];
@@ -212,7 +222,7 @@ impl Glassware {
             dim: liquid[3] / bright,
         };
         let wakes = Awaits::new(self.room, kindles).after(5.0 + 0.35 * down).over(1.2);
-        lib.waiting(foot, wakes, [fill.scaled(w).at(foot, turn, kind::CRYSTAL, lit)]);
+        lib.waiting(foot, wakes, [fill.scaled(w).at(foot, turn, kind::CRYSTAL, lit)])
     }
 
     /// A cork ring on `foot` for a round-bottomed vessel `w` across to stand in.
@@ -620,7 +630,9 @@ fn furnace(lib: &mut Library, frame: &RoomFrame) {
         kind::STONE,
         [0.36, 0.33, 0.29],
     ));
-    // The fire: a bed of coals and the flames over it.
+    // The fire: a bed of coals and the flames over it, and the tower over that, its
+    // vents aglow front and back. The fire and all that glows of it ride one mover, so a
+    // poke flares it, light and all.
     let mut coals = piece(
         frame,
         (-0.4, 0.4),
@@ -631,7 +643,6 @@ fn furnace(lib: &mut Library, frame: &RoomFrame) {
     );
     coals.color[3] = 5.0;
     coals.param = 1;
-    lib.decor(coals);
     let mut fire = piece(
         frame,
         (-0.36, 0.36),
@@ -642,30 +653,6 @@ fn furnace(lib: &mut Library, frame: &RoomFrame) {
     );
     fire.color[3] = 2.5;
     fire.param = 1;
-    lib.translucent(fire);
-    lib.light(
-        frame.at(0.0, f - 0.7, 0.9),
-        9.5,
-        [1.0, 0.5, 0.2],
-        2.2,
-        LightKind::Flicker,
-    );
-    // When the room is in order, the fire stirs and embers fly up out of its mouth.
-    let mouth = frame.at(0.0, f + 0.1, 0.75);
-    lib.sparks(Sparks {
-        lasts: Some(2.0),
-        rate: 30.0,
-        spread: frame.size(0.3, 0.2, 0.05),
-        vel: Vec3::Y * 0.6 - frame.out() * 0.5,
-        jitter: Vec3::new(0.25, 0.2, 0.25),
-        lift: 0.5,
-        drag: 0.8,
-        life: 2.0,
-        rgba: [1.6, 0.55, 0.12, 3.0],
-        size: Vec3::splat(0.016),
-        ..Sparks::burst(Finish::Room(frame.dept), mouth)
-    });
-    // The tower, its vents aglow front and back.
     lib.decor(piece(
         frame,
         (-0.75, 0.75),
@@ -674,6 +661,10 @@ fn furnace(lib: &mut Library, frame: &RoomFrame) {
         kind::STONE,
         BRICK,
     ));
+    let mouth = frame.at(0.0, f + 0.1, 0.75);
+    let burning = lib.mover(mouth, Motion::Still, 0.0, None);
+    lib.moving(burning, coals);
+    lib.moving(burning, fire);
     for (o0, o1) in [(f + 0.17, f + 0.2), (b - 0.2, b - 0.17)] {
         for a in [-0.4f32, 0.0, 0.4] {
             let mut vent = piece(
@@ -686,9 +677,50 @@ fn furnace(lib: &mut Library, frame: &RoomFrame) {
             );
             vent.color[3] = 2.5;
             vent.param = 1;
-            lib.decor(vent);
+            lib.moving(burning, vent);
         }
     }
+    lib.light_riding(
+        burning,
+        frame.at(0.0, f - 0.7, 0.9),
+        9.5,
+        [1.0, 0.5, 0.2],
+        2.2,
+        LightKind::Flicker,
+    );
+    // When the room is in order, the fire stirs and embers fly up out of its mouth.
+    let embers = Sparks {
+        lasts: Some(2.0),
+        rate: 30.0,
+        spread: frame.size(0.3, 0.2, 0.05),
+        vel: Vec3::Y * 0.6 - frame.out() * 0.5,
+        jitter: Vec3::new(0.25, 0.2, 0.25),
+        lift: 0.5,
+        drag: 0.8,
+        life: 2.0,
+        rgba: [1.6, 0.55, 0.12, 3.0],
+        size: Vec3::splat(0.016),
+        ..Sparks::burst(Finish::Room(frame.dept), mouth)
+    };
+    lib.sparks(embers);
+    // Stoked, it draws up and flares, and a spurt of embers flies out and up.
+    let body = frame.size(2.2, 2.6, b - f);
+    let stoked = lib.touchable(Touchable::new("The athanor", "stoke it", frame.at(0.0, mid, 1.3), body));
+    let flare = Kick::Flares { glow: 1.8, secs: 3.0 };
+    lib.reacting(burning, Reacts::new(stoked, flare));
+    lib.cue(Cue::new(When::Touched(stoked), Sfx::Stoke, mouth, 0.5));
+    lib.sparks(Sparks {
+        when: When::Touched(stoked),
+        lasts: Some(0.6),
+        rate: 50.0,
+        vel: Vec3::Y * 0.9 - frame.out() * 0.45,
+        jitter: Vec3::new(0.3, 0.25, 0.3),
+        lift: 0.6,
+        drag: 0.7,
+        life: 2.0,
+        size: Vec3::splat(0.022),
+        ..embers
+    });
     // A round copper hood flaring over the tower, and the flue up from it, banded.
     let top = frame.at(0.0, mid, 2.6);
     let hood = lib.turned(
@@ -885,14 +917,50 @@ fn bench(lib: &mut Library, frame: &RoomFrame, s: f32, glass: &Glassware) {
     let w = 0.13;
     let flask = lamp + up * 0.17;
     let brew = POTIONS[if s > 0.0 { 2 } else { 0 }];
-    glass.stand(lib, glass.round, flask, 0.0, w, rgba(brew, 1.0));
+    let brewing = glass.stand(lib, glass.round, flask, 0.0, w, rgba(brew, 1.0));
+    let lip = flask + up * (w * 1.64);
     let steam = stick.sized(Vec3::new(0.1, 0.5, 0.1));
-    lib.translucent(steam.inst(
-        flask + up * (w * 1.64 + 0.27),
-        Quat::IDENTITY,
-        kind::MIST,
-        [0.85, 0.88, 0.9, 0.5],
-    ));
+    lib.translucent(steam.inst(lip + up * 0.27, Quat::IDENTITY, kind::MIST, [0.85, 0.88, 0.9, 0.5]));
+    // Tapped, it rings, its brew brightens and boils up: bubbles of light rising out
+    // of its neck, and a puff of steam.
+    let tapped = Touchable::new(
+        "A bubbling flask",
+        "tap it",
+        lamp + up * 0.2,
+        Vec3::new(0.16, 0.4, 0.16),
+    );
+    let tapped = lib.touchable(tapped);
+    lib.reacting(brewing, Reacts::new(tapped, Kick::Flares { glow: 2.5, secs: 1.6 }));
+    let ting = Pitch::Step(if s > 0.0 { 9 } else { 8 });
+    lib.cue(Cue::new(When::Touched(tapped), Sfx::Bell, lip, 0.2).pitched(ting));
+    lib.sparks(Sparks {
+        lasts: Some(0.9),
+        rate: 28.0,
+        spread: Vec3::new(0.015, 0.01, 0.015),
+        vel: up * 0.22,
+        jitter: Vec3::new(0.02, 0.06, 0.02),
+        lift: 0.12,
+        drag: 0.4,
+        life: 1.5,
+        rgba: [brew[0] * 1.4, brew[1] * 1.4, brew[2] * 1.4, 2.5],
+        size: Vec3::splat(0.008),
+        ..Sparks::burst(When::Touched(tapped), flask + up * (w * 0.6))
+    });
+    lib.sparks(Sparks {
+        delay: 0.3,
+        lasts: Some(0.5),
+        rate: 10.0,
+        kind: kind::MIST,
+        spread: Vec3::splat(0.01),
+        vel: up * 0.35,
+        jitter: Vec3::new(0.05, 0.08, 0.05),
+        lift: 0.1,
+        drag: 1.0,
+        life: 1.8,
+        rgba: [0.85, 0.88, 0.9, 0.45],
+        size: Vec3::splat(0.07),
+        ..Sparks::burst(When::Touched(tapped), lip + up * 0.03)
+    });
     // Flasks, a bottle and a retort, some with something in them that glows.
     let vessels = [
         (glass.cone, 0.12),
@@ -1266,6 +1334,31 @@ fn transmutation(lib: &mut Library, frame: &RoomFrame) {
         0.0,
         Some(float),
     );
+    // Touched, or struck by a book, it spins up and slows again, flaring and chiming a
+    // step up a phrase each time.
+    let stone_box = Touchable::new("The red stone", "touch it", stone, Vec3::splat(0.32));
+    let touched = lib.touchable(stone_box.riding(float).struck());
+    let whirl = Kick::Spin {
+        axis: Vec3::Y,
+        angle: 2.5 * TAU,
+        secs: 4.0,
+    };
+    lib.reacting(spin, Reacts::new(touched, whirl));
+    lib.reacting(float, Reacts::new(touched, Kick::Flares { glow: 1.8, secs: 2.0 }));
+    lib.cue(Cue::new(When::Touched(touched), Sfx::Bell, stone, 0.35).pitched(Pitch::Climb(5)));
+    lib.sparks(Sparks {
+        lasts: Some(0.3),
+        rate: 50.0,
+        spread: Vec3::splat(0.05),
+        vel: Vec3::ZERO,
+        jitter: Vec3::new(0.5, 0.25, 0.5),
+        lift: -0.2,
+        drag: 1.2,
+        life: 1.4,
+        rgba: [1.6, 0.35, 0.25, 3.0],
+        size: Vec3::splat(0.016),
+        ..Sparks::burst(When::Touched(touched), stone)
+    });
     // A cube stood on its corner.
     let corner = Quat::from_rotation_x(0.6155) * Quat::from_rotation_z(std::f32::consts::FRAC_PI_4);
     lib.moving(
