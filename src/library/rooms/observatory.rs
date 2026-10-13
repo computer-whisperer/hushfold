@@ -647,7 +647,7 @@ fn orrery(lib: &mut Library, frame: &RoomFrame) {
         "The orrery",
         "turn its crank",
         base + up * 1.05,
-        frame.size(1.44, 2.1, 1.44),
+        frame.size(1.4, 2.1, 1.4),
     );
     let cranked = lib.touchable(orrery);
     lib.cue(Cue::new(When::Touched(cranked), Sfx::Whirr, base + up * 1.4, 0.45));
