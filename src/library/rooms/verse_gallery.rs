@@ -6,11 +6,16 @@
 //! Put in order, it comes to life: each alcove folds a crane of its own when its
 //! category is done, and when the room is, pages lift from the open book, the cranes
 //! slip their threads and circle the lounge, and a lamp lights over every portrait.
+//!
+//! Touched, the open book starts a new verse rising, a hanging crane swings on its
+//! thread (as it does struck by a thrown book; walking under one stirs it), and the
+//! lounge's seats can be sat in.
 
 use super::*;
 use crate::audio::Sfx;
 use crate::gfx::Vertex;
 use crate::gfx::crane::{Crane, Fold, Paper, Print};
+use crate::library::touch::{Does, Kick, Reacts, Touchable};
 use std::f32::consts::{FRAC_PI_2, FRAC_PI_4, PI};
 
 /// The double cases running out from the far wall between the alcoves, by `a`; each
@@ -46,6 +51,16 @@ const HOVER: [(f32, f32); 8] = [
     (4.7, 15.7),
 ];
 const HOVER_Y: f32 = 3.45;
+/// The eye's height over the floor sat in the lounge's seats (as in the reading
+/// tables' chairs).
+const SEATED: f32 = 1.15;
+/// A lectern's open book: a page's lines (how far down it, and their size), their ink,
+/// and a leaf of it.
+const LINES: [f32; 5] = [-0.13, -0.065, 0.0, 0.065, 0.13];
+const INK_LINE: Vec3 = Vec3::new(0.2, 0.003, 0.01);
+const INK: [f32; 4] = [0.2, 0.12, 0.1, 1.0];
+const LEAF: Vec3 = Vec3::new(0.27, 0.003, 0.37);
+const LEAF_GLOW: [f32; 4] = [1.0, 0.8, 0.5, 0.08];
 /// Where each category's crane goes in the flock: its ring, the angle round it
 /// (degrees, from +a toward +o) and its height.
 const ALCOVE_SLOTS: [(usize, f32, f32); 8] = [
@@ -568,8 +583,8 @@ fn lounge(lib: &mut Library, f: &RoomFrame) {
     rug.param = 180 | (140 << 8) | (70 << 16);
     lib.rug(rug);
     low_table(lib, f, ca, co);
-    armchair(lib, f, (ca - 1.75, co), -FRAC_PI_2, [0.42, 0.12, 0.16]);
-    armchair(lib, f, (ca + 1.75, co), FRAC_PI_2, [0.2, 0.26, 0.36]);
+    armchair(lib, f, (ca - 1.75, co), FRAC_PI_2, [0.42, 0.12, 0.16]);
+    armchair(lib, f, (ca + 1.75, co), -FRAC_PI_2, [0.2, 0.26, 0.36]);
     settee(lib, f, (ca, co + 1.65), [0.36, 0.3, 0.14]);
     floor_lamp(lib, f, ca - 2.6, co + 1.0);
     floor_lamp(lib, f, ca + 2.6, co + 1.0);
@@ -652,10 +667,26 @@ fn low_table(lib: &mut Library, f: &RoomFrame, a: f32, o: f32) {
     );
 }
 
-/// An upholstered armchair at `(a, o)` turned by `yaw` (0 faces the door's wall).
+/// The seat at `at` to sit in, found by its box (`middle` and `size`, in its frame):
+/// it creaks, and the eye eases down to `seat`, a little back over the cushion,
+/// looking along `facing`.
+fn sat_in(lib: &mut Library, at: &Spot, name: &'static str, (middle, size): (Vec3, Vec3), seat: Vec3, facing: Vec3) {
+    let sit = Does::Sit {
+        eye: at.at + at.q * seat,
+        facing: at.q * facing,
+    };
+    let it = Touchable::new(name, "sit", at.at + at.q * middle, size);
+    let t = lib.touchable(it.turned(at.q).does(sit));
+    lib.cue(Cue::new(When::Touched(t), Sfx::Creak, at.at + Vec3::Y * 0.4, 0.4));
+}
+
+/// An upholstered armchair at `(a, o)` turned by `yaw` (0 faces the door's wall), to
+/// sit in.
 fn armchair(lib: &mut Library, f: &RoomFrame, (a, o): (f32, f32), yaw: f32, cloth: [f32; 3]) {
     guard(lib, f, (a - 0.5, a + 0.5), (o - 0.5, o + 0.5), 1.0);
     let at = Spot::new(f, a, o, yaw);
+    let whole = (Vec3::new(0.0, 0.52, -0.01), Vec3::new(0.84, 1.04, 0.76));
+    sat_in(lib, &at, "An armchair", whole, Vec3::new(0.0, SEATED, -0.06), Vec3::Z);
     let c = rgba(cloth, 1.0);
     for (x, z) in [(-0.3f32, -0.28f32), (0.3, -0.28), (-0.3, 0.28), (0.3, 0.28)] {
         bun_foot(lib, &at, Vec3::new(x, 0.0, z));
@@ -688,10 +719,13 @@ fn armchair(lib: &mut Library, f: &RoomFrame, (a, o): (f32, f32), yaw: f32, clot
     }
 }
 
-/// A settee for two at `(a, o)`, its back to the alcoves.
+/// A settee for two at `(a, o)`, its back to the alcoves, to sit in (in the middle).
 fn settee(lib: &mut Library, f: &RoomFrame, (a, o): (f32, f32), cloth: [f32; 3]) {
     guard(lib, f, (a - 0.95, a + 0.95), (o - 0.45, o + 0.45), 1.0);
-    let at = Spot::new(f, a, o, 0.0);
+    // Laid out with its back toward +z.
+    let at = Spot::new(f, a, o, PI);
+    let whole = (Vec3::new(0.0, 0.52, 0.02), Vec3::new(1.84, 1.06, 0.8));
+    sat_in(lib, &at, "A settee", whole, Vec3::new(0.0, SEATED, 0.06), -Vec3::Z);
     let c = rgba(cloth, 1.0);
     for (x, z) in [(-0.8f32, -0.3f32), (0.8, -0.3), (-0.8, 0.3), (0.8, 0.3)] {
         bun_foot(lib, &at, Vec3::new(x, 0.0, z));
@@ -787,7 +821,8 @@ fn floor_lamp(lib: &mut Library, f: &RoomFrame, a: f32, o: f32) {
 }
 
 /// A lectern at the mouth of the middle alcove, facing the door, an open book on it;
-/// from one (`words`) the lines lift off the page and drift up, glowing.
+/// from one (`words`) the lines lift off the page and drift up, glowing, and a touch
+/// starts a new verse.
 fn lectern(lib: &mut Library, f: &RoomFrame, a: f32, words: bool) {
     let o = MOUTH - 0.55;
     guard(lib, f, (a - 0.35, a + 0.35), (o - 0.3, o + 0.3), 1.3);
@@ -818,32 +853,85 @@ fn lectern(lib: &mut Library, f: &RoomFrame, a: f32, words: bool) {
     let slope = Quat::from_rotation_x(0.42);
     let desk = Vec3::Y * 1.1;
     at.part(lib, desk, Vec3::new(0.62, 0.04, 0.46), slope, kind::WOOD, wood);
-    for x in [-1.0f32, 1.0] {
-        at.part(
-            lib,
+    // Each page rising a little toward the spine, its lines lying on it.
+    let page = |x: f32| {
+        (
             desk + slope * Vec3::new(x * 0.15, 0.04, 0.0),
-            Vec3::new(0.28, 0.035, 0.38),
             slope * Quat::from_rotation_z(-x * 0.06),
-            kind::PAPER,
-            [0.0, 0.0, 0.0, 0.0],
-        );
-    }
-    let ink = [0.2, 0.12, 0.1, 1.0];
-    for i in 0..5 {
-        for x in [-1.0f32, 1.0] {
-            at.part(
-                lib,
-                desk + slope * Vec3::new(x * 0.15, 0.06, -0.13 + i as f32 * 0.065),
-                Vec3::new(0.2, 0.003, 0.01),
-                slope,
-                kind::PLAIN,
-                ink,
-            );
+        )
+    };
+    for x in [-1.0f32, 1.0] {
+        let (c, q) = page(x);
+        at.part(lib, c, Vec3::new(0.28, 0.035, 0.38), q, kind::PAPER, [0.0; 4]);
+        for z in LINES {
+            at.part(lib, c + q * Vec3::new(0.0, 0.019, z), INK_LINE, q, kind::PLAIN, INK);
         }
     }
     if !words {
         return;
     }
+    // Touched, a new verse starts: the right-hand page flutters (two leaves lifting
+    // and falling back, the upper further and longer), lines of light rise from it
+    // and drift up, and the book's glow swells and settles.
+    let (c, q) = page(1.0);
+    let on_page = |p: Vec3| at.at + at.q * (c + q * p);
+    let read = Touchable::new(
+        "An open book of verse",
+        "start a new verse",
+        at.at + at.q * (desk + slope * Vec3::Y * 0.05),
+        Vec3::new(0.64, 0.12, 0.48),
+    );
+    let t = lib.touchable(read.turned(at.q * slope));
+    let glow = lib.mover(on_page(Vec3::ZERO), Motion::Still, 0.0, None);
+    lib.reacting(glow, Reacts::new(t, Kick::Flares { glow: 2.0, secs: 3.5 }));
+    lib.light_riding(
+        glow,
+        at.at + Vec3::Y * 1.6,
+        3.5,
+        [1.0, 0.78, 0.45],
+        0.5,
+        LightKind::Static,
+    );
+    let spine = at.q * q * Vec3::Z;
+    for (k, (lift, hold, after)) in [(1.5f32, 0.9f32, 0.12f32), (2.3, 1.2, 0.0)].into_iter().enumerate() {
+        let y = 0.023 + 0.0065 * k as f32;
+        let leaf = lib.mover(on_page(Vec3::new(-0.14, y, 0.0)), Motion::Still, 0.0, Some(glow));
+        let sheet = Inst::new(on_page(Vec3::Y * y), at.q * q, LEAF, kind::PAPER, LEAF_GLOW, 0);
+        lib.moving(leaf, sheet);
+        for z in LINES {
+            let line = on_page(Vec3::new(0.0, y + 0.003, z));
+            lib.moving(leaf, Inst::new(line, at.q * q, INK_LINE, kind::PLAIN, INK, 0));
+        }
+        let turns = Kick::Goes {
+            by: Vec3::ZERO,
+            turn: Quat::from_axis_angle(spine, lift),
+            secs: 0.7,
+            hold,
+        };
+        lib.reacting(leaf, Reacts::new(t, turns).after(after));
+    }
+    let rises = on_page(Vec3::Y * 0.06);
+    lib.sparks(Sparks {
+        delay: 0.3,
+        rgba: [1.0, 0.78, 0.42, 1.6],
+        size: f.size(0.06, 0.007, 0.003),
+        spread: f.size(0.16, 0.02, 0.1),
+        vel: Vec3::Y * 0.26,
+        jitter: Vec3::new(0.04, 0.06, 0.04),
+        lift: 0.02,
+        drag: 0.2,
+        wander: 0.08,
+        life: 4.5,
+        rate: 6.0,
+        lasts: Some(2.5),
+        ..Sparks::burst(When::Touched(t), rises)
+    });
+    lib.sparks(Sparks {
+        rate: 25.0,
+        lasts: Some(0.6),
+        ..Sparks::burst(When::Touched(t), rises)
+    });
+    lib.cue(Cue::new(When::Touched(t), Sfx::Page, rises, 0.45));
     // The words, rising in a slow curl and fading as they go.
     let mut r = StdRng::seed_from_u64(0x5665_7273);
     let words = VERSE.split(' ').collect::<Vec<_>>();
@@ -873,7 +961,6 @@ fn lectern(lib: &mut Library, f: &RoomFrame, a: f32, words: bool) {
             1.0,
         );
     }
-    lib.light(at.at + Vec3::Y * 1.6, 3.5, [1.0, 0.78, 0.45], 0.5, LightKind::Static);
 }
 
 /// The rings the cranes circle on once the room is in order: a mover each about the
@@ -1004,12 +1091,17 @@ fn cranes(lib: &mut Library, f: &RoomFrame, rings: [u32; 2]) {
             period: 6.0 + 0.7 * k,
         };
         let air = lib.mover(hook, sway, k * 1.9, Some(flies));
+        // Touched or struck by a thrown book, it swings out on its thread and turns
+        // about it; walked under, the air stirs it round a little. Each dies away.
+        let swings = lib.mover(hook, Motion::Still, 0.0, Some(air));
+        let turns = lib.mover(hook, Motion::Still, 0.0, Some(swings));
+        let stirs = lib.mover(hook, Motion::Still, 0.0, Some(turns));
         let twist = Motion::Swing {
             axis: Vec3::Y,
             amp: 0.35,
             period: 13.0 + 1.6 * k,
         };
-        let m = lib.mover(hook, twist, k * 3.1, Some(air));
+        let m = lib.mover(hook, twist, k * 3.1, Some(stirs));
         let parts = bird.parts();
         lib.moving(m, parts[0]);
         // The thread draws up into the ceiling just before it flies.
@@ -1029,6 +1121,37 @@ fn cranes(lib: &mut Library, f: &RoomFrame, rings: [u32; 2]) {
                 [0.8, 0.76, 0.66, 1.0],
             ),
         );
+        // Both go with its thread, so neither is there once it has flown. Under it,
+        // a point nothing aims at, only walked past.
+        let nudge = Touchable::new("A paper crane", "set it swinging", bird.at, Vec3::new(0.5, 0.3, 0.5));
+        let t = lib.touchable(nudge.turned(bird.rot).riding(held).struck());
+        let below = Vec3::new(back.x, f.y + 1.0, back.z);
+        let under = Touchable::new("The air under a crane", "", below, Vec3::ZERO);
+        let under = lib.touchable(under.reach(0.0).brushed(0.9).riding(held));
+        // As a pendulum the length of its thread swings.
+        let period = TAU * libm::sqrtf((hook.y - bird.at.y) / 9.8);
+        let swing = Kick::Ring {
+            axis: Quat::from_rotation_y(k * 2.1) * Vec3::X,
+            amp: 0.14,
+            period,
+            secs: 7.0,
+        };
+        lib.reacting(swings, Reacts::new(t, swing));
+        let turn = Kick::Ring {
+            axis: Vec3::Y,
+            amp: 0.8,
+            period: 4.5,
+            secs: 8.0,
+        };
+        lib.reacting(turns, Reacts::new(t, turn));
+        let stir = Kick::Ring {
+            axis: Vec3::new(0.15 * libm::cosf(k), 1.0, 0.15 * libm::sinf(k)),
+            amp: 0.5,
+            period: 6.0,
+            secs: 9.0,
+        };
+        lib.reacting(stirs, Reacts::new(under, stir));
+        lib.cue(Cue::new(When::Touched(t), Sfx::Page, bird.at, 0.3));
         wings(
             lib,
             &bird,
