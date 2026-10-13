@@ -2,15 +2,17 @@
 //! both side walls like the teeth of a wheel; two pillars of cases on the floor show
 //! their works through open fronts under clock turrets; the great clock fills the
 //! middle of the far wall with its pendulum below; a workbench and an automaton (a
-//! brass owl looking about the room) stand by the door; gears turn on the walls and
-//! under the ceiling, meshing in trains that keep their teeth together, and the
-//! clocks keep time. Put in order, the floating clocks take their works back, the
-//! great clock strikes, and a clock face spreads over the floor before it; a wheel
-//! rises on each case side's cornice as it fills.
+//! brass owl watching whoever comes near) stand by the door; gears turn on the walls
+//! and under the ceiling, meshing in trains that keep their teeth together, and the
+//! clocks keep time. Touched, the owl hoots, the great clock strikes and the pillars'
+//! works spin on. Put in order, the floating clocks take their works back, the great
+//! clock strikes, and a clock face spreads over the floor before it; a wheel rises on
+//! each case side's cornice as it fills.
 
 use super::hearth_library::{FLAME, turned_leg};
 use super::*;
 use crate::audio::Sfx;
+use crate::library::touch::{Heeds, Kick, Reacts, Touchable};
 use std::f32::consts::{FRAC_PI_2, PI};
 
 const BRASS_LIT: [f32; 3] = [0.72, 0.5, 0.2];
@@ -421,22 +423,52 @@ fn pillar(lib: &mut Library, frame: &RoomFrame, rng: &mut StdRng, titles: &mut H
         WALNUT,
     ));
     guard(lib, frame, (a - 1.08, a + 1.08), (o0 - 0.34, o0), 3.25);
+    // Given a turn, its wheels spin on together and slow, and the pendulum swings
+    // wider for a while.
+    let t = Touchable::new(
+        "A clock's works",
+        "give them a turn",
+        frame.at(a, o0 - 0.17, 1.735),
+        frame.size(1.8, 2.63, 0.34),
+    );
+    let t = lib.touchable(t);
     let first = gear(
         lib,
         wheel(0.42, 12, 0.04)
             .turned(0.2)
             .at(frame.at(a - 0.35, face - 0.03, 2.35), n),
     );
-    gear(
+    let driver = last_mover(lib);
+    let second = gear(
         lib,
         first.mesh(across * 0.73 - Vec3::Y * 0.6, 0.0, wheel(0.0, 8, 0.04).old()),
     );
-    pendulum(lib, frame.at(a, face - 0.16, 2.9), n, 1.85, 0.2, 0.05);
+    // Each spun by as much as its own turning would take it in the same time, so
+    // their teeth stay together.
+    let by = 2.5 / first.w.rate.abs();
+    for (m, p) in [(driver, first), (last_mover(lib), second)] {
+        let spun = Kick::Spin {
+            axis: p.axis,
+            angle: by * p.w.rate,
+            secs: 5.0,
+        };
+        lib.reacting(m, Reacts::new(t, spun));
+    }
+    lib.cue(Cue::new(When::Touched(t), Sfx::Whirr, first.c, 0.4));
+    let (m, period) = pendulum(lib, frame.at(a, face - 0.16, 2.9), n, 1.85, 0.2, 0.05);
+    let wider = Kick::Ring {
+        axis: n,
+        amp: 0.07,
+        period,
+        secs: 8.0,
+    };
+    lib.reacting(m, Reacts::new(t, wider));
 }
 
 /// A pendulum hanging from `top`, facing `n`: a rod `len` long and a brass bob of
 /// radius `r`, `t` thick, swinging in the plane it faces as a pendulum that long does.
-fn pendulum(lib: &mut Library, top: Vec3, n: Vec3, len: f32, r: f32, t: f32) {
+/// Returns its mover and its period.
+fn pendulum(lib: &mut Library, top: Vec3, n: Vec3, len: f32, r: f32, t: f32) -> (u32, f32) {
     let period = TAU * libm::sqrtf(len / 9.81);
     let m = lib.mover(
         top,
@@ -466,6 +498,7 @@ fn pendulum(lib: &mut Library, top: Vec3, n: Vec3, len: f32, r: f32, t: f32) {
         bob.sized(Vec3::new(r * 2.0, t, r * 2.0))
             .inst(top - Vec3::Y * len, face, kind::METAL, rgba(BRASS_LIT, 1.0)),
     );
+    (m, period)
 }
 
 /// A gear's make: radius to the roots of its teeth, how many teeth, thickness, its
@@ -787,6 +820,20 @@ fn great_clock(lib: &mut Library, frame: &RoomFrame) {
         color: [0.06, 0.045, 0.035, 1.0],
     };
     let fin = Finish::Room(frame.dept);
+    // Touched (its case or its dial), it strikes: a bell and a lower one, a glint
+    // running round its hours from twelve, and its pendulum swinging wider and
+    // settling back.
+    let t = Touchable::new(
+        "The great clock",
+        "strike the hour",
+        frame.at(0.0, wall - 0.175, 2.85),
+        frame.size(2.5, 5.0, 0.35),
+    );
+    let t = lib.touchable(t);
+    for (k, (step, after)) in [(2, 0.0), (0, 0.9)].into_iter().enumerate() {
+        let bell = Cue::new(When::Touched(t), Sfx::Bell, c, 0.45 + k as f32 * 0.05);
+        lib.cue(bell.after(after).pitched(Pitch::Step(step)));
+    }
     for (h, figure) in NUMERALS.into_iter().enumerate() {
         let th = h as f32 * TAU / 12.0;
         let radial = side * libm::sinf(th) + Vec3::Y * libm::cosf(th);
@@ -799,7 +846,10 @@ fn great_clock(lib: &mut Library, frame: &RoomFrame) {
             rgba(GLOW, 2.5),
             0,
         );
-        lib.decor(gem);
+        let m = lib.mover(at, Motion::Still, 0.0, None);
+        lib.moving(m, gem);
+        let glints = Kick::Flares { glow: 2.5, secs: 1.4 };
+        lib.reacting(m, Reacts::new(t, glints).after(h as f32 * 0.07));
         lib.inscribe(figure, figures, c + radial * (r * 0.53) + n * 0.01, n, 0.4);
         // The room in order: the hours glint round from twelve, as if it struck.
         lib.sparks(Sparks {
@@ -847,7 +897,14 @@ fn great_clock(lib: &mut Library, frame: &RoomFrame) {
         WALNUT,
     ));
     guard(lib, frame, (-0.9, 0.9), (d - 0.02, wall), 2.22);
-    pendulum(lib, frame.at(0.0, wall - 0.15, 2.08), n, 1.42, 0.25, 0.06);
+    let (m, period) = pendulum(lib, frame.at(0.0, wall - 0.15, 2.08), n, 1.42, 0.25, 0.06);
+    let wider = Kick::Ring {
+        axis: n,
+        amp: 0.08,
+        period,
+        secs: 9.0,
+    };
+    lib.reacting(m, Reacts::new(t, wider));
     lib.light(c + n * 1.6, 6.0, [1.0, 0.8, 0.55], 0.6, LightKind::Static);
     // Moonlit windows either side, with a pair of wheels meshing above each.
     for s in [-1.0f32, 1.0] {
@@ -1123,7 +1180,7 @@ fn workshop(lib: &mut Library, frame: &RoomFrame) {
 }
 
 /// The automaton: a brass owl on a plinth at `pa`, `po`, its eyes lit, turning its
-/// head now and then to look about the room.
+/// head to watch whoever comes near, and hooting when tapped.
 fn owl(lib: &mut Library, frame: &RoomFrame, pa: f32, po: f32) {
     let across = frame.across();
     lib.solid(
@@ -1183,34 +1240,62 @@ fn owl(lib: &mut Library, frame: &RoomFrame, pa: f32, po: f32) {
             .sized(Vec3::new(0.22, 0.3, 0.1))
             .inst(foot + Vec3::Y * 0.21 + face * 0.1, turn, kind::METAL, lit),
     );
+    // Tapped, it hoots: its head bows, its wings lift from its sides and its eyes
+    // brighten, and all settle as the hoot dies away.
+    let t = Touchable::new(
+        "A brass owl",
+        "tap it",
+        foot + Vec3::Y * 0.37,
+        Vec3::new(0.42, 0.8, 0.42),
+    );
+    let t = lib.touchable(t);
     for s in [-1.0f32, 1.0] {
         // Folded along its side, leaning out a little at the top and trailing behind.
         let fold = turn * Quat::from_rotation_z(-s * 0.12) * Quat::from_rotation_x(-0.25);
-        lib.decor(round.sized(Vec3::new(0.07, 0.36, 0.22)).inst(
-            foot + Vec3::Y * 0.21 + across * (s * 0.135) - face * 0.03,
-            fold,
-            kind::METAL,
-            lit,
-        ));
+        let wing = foot + Vec3::Y * 0.21 + across * (s * 0.135) - face * 0.03;
+        let shoulder = lib.mover(wing + Vec3::Y * 0.15, Motion::Still, 0.0, None);
+        lib.moving(
+            shoulder,
+            round
+                .sized(Vec3::new(0.07, 0.36, 0.22))
+                .inst(wing, fold, kind::METAL, lit),
+        );
+        let lifts = Kick::Goes {
+            by: Vec3::ZERO,
+            turn: Quat::from_axis_angle(face, s * 0.28),
+            secs: 0.2,
+            hold: 0.45,
+        };
+        lib.reacting(shoulder, Reacts::new(t, lifts).after(0.05));
         for k in 0..3 {
             let toe = foot + across * (s * 0.05 + (k as f32 - 1.0) * 0.022) + face * 0.11;
             lib.pole(toe, toe + face * 0.05 - Vec3::Y * 0.04, 0.014, kind::METAL, steel);
         }
     }
-    // The head, looking about: a slow turn, and a glance on top of it.
+    // The head watches whoever comes near, round over its shoulder as owls do, and
+    // cocks now and then as it watches (two slow tilts going in and out of step).
     let neck = foot + Vec3::Y * 0.44;
-    let look = Motion::Swing {
-        axis: Vec3::Y,
-        amp: 0.6,
-        period: 13.0,
+    let cocks = |period: f32| Motion::Swing {
+        axis: face,
+        amp: 0.08,
+        period,
     };
-    let glance = Motion::Swing {
+    let watching = lib.mover(neck, cocks(9.0), 0.0, None);
+    let watches = Heeds::Watches {
         axis: Vec3::Y,
-        amp: 0.3,
-        period: 5.3,
+        ahead: face,
+        max: 2.4,
+        range: 10.0,
     };
-    let looking = lib.mover(neck, look, 0.0, None);
-    let head = lib.mover(neck, glance, 1.7, Some(looking));
+    lib.heeding(watching, watches);
+    let head = lib.mover(neck, cocks(11.0), 3.0, Some(watching));
+    let bows = Kick::Goes {
+        by: Vec3::Y * -0.01,
+        turn: Quat::from_axis_angle(across, 0.16),
+        secs: 0.18,
+        hold: 0.6,
+    };
+    lib.reacting(head, Reacts::new(t, bows));
     let crown = neck + Vec3::Y * 0.12;
     lib.moving(
         head,
@@ -1221,21 +1306,12 @@ fn owl(lib: &mut Library, frame: &RoomFrame, pa: f32, po: f32) {
     let disc = lib.shape(Mesh::cylinder(24));
     let flat = Quat::from_rotation_arc(Vec3::Y, face);
     let cone = lib.shape(Mesh::cone(12));
+    let eye = |s: f32| crown + Vec3::Y * 0.015 + across * (s * 0.065) + face * 0.105;
     for s in [-1.0f32, 1.0] {
-        let eye = crown + Vec3::Y * 0.015 + across * (s * 0.065) + face * 0.105;
         lib.moving(
             head,
             disc.sized(Vec3::new(0.12, 0.012, 0.12))
-                .inst(eye, flat, kind::METAL, lit),
-        );
-        lib.moving(
-            head,
-            disc.sized(Vec3::new(0.055, 0.012, 0.055)).inst(
-                eye + face * 0.008,
-                flat,
-                kind::CRYSTAL,
-                [1.0, 0.75, 0.25, 2.5],
-            ),
+                .inst(eye(s), flat, kind::METAL, lit),
         );
         let tuft = (Vec3::Y + across * (s * 0.45)).normalize();
         lib.moving(
@@ -1258,6 +1334,20 @@ fn owl(lib: &mut Library, frame: &RoomFrame, pa: f32, po: f32) {
             steel,
         ),
     );
+    let eyes = lib.mover(neck, Motion::Still, 0.0, Some(head));
+    for s in [-1.0f32, 1.0] {
+        lib.moving(
+            eyes,
+            disc.sized(Vec3::new(0.055, 0.012, 0.055)).inst(
+                eye(s) + face * 0.008,
+                flat,
+                kind::CRYSTAL,
+                [1.0, 0.75, 0.25, 2.5],
+            ),
+        );
+    }
+    lib.reacting(eyes, Reacts::new(t, Kick::Flares { glow: 1.8, secs: 1.4 }));
+    lib.cue(Cue::new(When::Touched(t), Sfx::Hoot, crown, 0.5));
 }
 
 /// Beams across the ceiling, and trains of flat gears meshing under it, each wheel on
