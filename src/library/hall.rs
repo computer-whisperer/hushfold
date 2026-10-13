@@ -3,6 +3,7 @@
 //! not change (saves name books by index; see `hall_generates_as_before`): what is
 //! added to it is drawn only, or solid only where no pile could ever have lain.
 
+use super::touch::{Does, Kick, Reacts, Touchable};
 use super::*;
 use crate::audio::Sfx;
 use std::f32::consts::{FRAC_PI_2, FRAC_PI_4, PI};
@@ -35,6 +36,15 @@ const RIB_Y: f32 = 7.65;
 const PLATE_Y: f32 = 7.7;
 /// Where the arcade's braces spring from the columns.
 const SPRINGING: f32 = 4.95;
+/// The wings' rows of cases run east to west at these z, out to the case whose middle
+/// is `END_CASE` from the hall's.
+const ROWS_Z: [f32; 4] = [-12.0, -4.0, 4.0, 12.0];
+const END_CASE: f32 = 19.0;
+/// The reading tables' middles (x, z), and where the armillary sphere and the lectern
+/// stand.
+const TABLES: [(f32, f32); 4] = [(-4.5, -2.6), (4.5, -2.6), (-4.5, 2.6), (4.5, 2.6)];
+const ARMILLARY: Vec3 = Vec3::new(-2.0, 0.0, -5.4);
+const LECTERN: Vec3 = Vec3::new(2.0, 0.0, -5.4);
 
 const BEAM_WOOD: [f32; 3] = [0.11, 0.055, 0.025];
 const COLUMN: [f32; 3] = [0.42, 0.39, 0.35];
@@ -717,6 +727,21 @@ impl Library {
         // Falling to the sill, clear above anyone's head where they stir.
         let (top, tie, foot) = (6.95, 3.4, 2.25);
         let tassel = tassel(self);
+        // Below the tiebacks they billow out when brushed past, struck by a book or
+        // touched, and swing back to rest.
+        let t = Touchable::new(
+            "The curtains",
+            "stir them",
+            m.at(Vec3::new(0.0, (foot + tie) * 0.5, 0.22)),
+            Vec3::new(3.3, tie - foot + 0.1, 0.44),
+        );
+        let t = self.touchable(t.struck().brushed(2.2).reach(4.5));
+        self.cue(Cue::new(
+            When::Touched(t),
+            Sfx::Puff,
+            m.at(Vec3::new(0.0, tie, 0.3)),
+            0.3,
+        ));
         for s in [-1.0f32, 1.0] {
             let mut below = Vec::new();
             for k in 0..4 {
@@ -760,7 +785,18 @@ impl Library {
             let mut r = StdRng::seed_from_u64(0xd2a9 ^ x.to_bits() as u64 ^ (s > 0.0) as u64);
             let sway = (0.011, r.gen_range(5.5..7.5), r.gen_range(50.0..90.0));
             let phase = r.gen_range(0.0..90.0);
-            let mover = stir(self, m.at(Vec3::new(s * 1.37, tie, 0.24)), m.n, sway, phase);
+            let tied = m.at(Vec3::new(s * 1.37, tie, 0.24));
+            let mover = stir(self, tied, m.n, sway, phase);
+            let mover = self.mover(tied, Motion::Still, 0.0, Some(mover));
+            // Out into the room and back, hardly swinging past (the sill is close
+            // behind), the far one a beat behind.
+            let billow = Kick::Ring {
+                axis: -m.right(),
+                amp: 0.3,
+                period: 2.1,
+                secs: 1.6,
+            };
+            self.reacting(mover, Reacts::new(t, billow).after(0.12 * (s + 1.0)));
             for pleat in below {
                 self.moving(mover, pleat);
             }
@@ -891,7 +927,35 @@ impl Library {
         }
         let mut r = StdRng::seed_from_u64(0x7a9f ^ (s > 0.0) as u64);
         let sway = (0.0045, r.gen_range(7.5..9.0), r.gen_range(80.0..110.0));
-        let mover = stir(self, m.at(rod_at), m.right(), sway, r.gen_range(0.0..100.0));
+        let mut mover = stir(self, m.at(rod_at), m.right(), sway, r.gen_range(0.0..100.0));
+        // Struck by a book or touched, its foot lifts off the wall and it swings back
+        // to rest; brushed past below it, it stirs a little. (A box of its own for the
+        // brush, under it: one is brushed only within three metres of the feet.)
+        let t = Touchable::new(
+            "A tapestry",
+            "stir it",
+            m.at(Vec3::new(0.0, mid, 0.15)),
+            Vec3::new(w, h, 0.3),
+        );
+        let struck = self.touchable(t.struck().reach(5.0));
+        let foot = Touchable::new(
+            "A tapestry",
+            "stir it",
+            m.at(Vec3::new(0.0, mid - h * 0.5, 0.15)),
+            Vec3::new(w, 0.2, 0.3),
+        );
+        let brushed = self.touchable(foot.reach(0.0).brushed(2.0));
+        for (t, amp) in [(struck, 0.07), (brushed, 0.035)] {
+            let rings = self.mover(m.at(rod_at), Motion::Still, 0.0, Some(mover));
+            let lifts = Kick::Ring {
+                axis: -m.right(),
+                amp,
+                period: 3.4,
+                secs: 2.6,
+            };
+            self.reacting(rings, Reacts::new(t, lifts));
+            mover = rings;
+        }
         for p in parts {
             self.moving(mover, p);
         }
@@ -972,22 +1036,17 @@ impl Library {
     }
 
     /// A great wall map on rollers: a sea crossed by rhumb lines from a compass rose,
-    /// and three lands with darker coasts.
+    /// and three lands with darker coasts. It hangs by a cord from a hook, so a book
+    /// striking it (or a nudge) sets it swinging a little against the wall.
     fn wall_map(&mut self, m: Mount) {
         let (w, h, y) = (4.0f32, 3.0f32, 3.7f32);
         let sheet = Vec3::new(w, h, 0.012);
-        self.mounted(
-            m,
-            Vec3::new(0.0, y, 0.03),
-            sheet,
-            0.0,
-            kind::PARCHMENT,
-            rgba([0.62, 0.5, 0.32], 1.0),
-        );
+        let paper = rgba([0.62, 0.5, 0.32], 1.0);
+        let mut parts = vec![m.boxed(Vec3::new(0.0, y, 0.03), sheet, 0.0, kind::PARCHMENT, paper)];
         let (sea_c, sea_half) = (Vec2::new(0.0, y - 0.05), Vec2::new(w * 0.5 - 0.2, h * 0.5 - 0.25));
         let sea = Vec3::new(sea_c.x, sea_c.y, 0.038);
         let sea_size = Vec3::new(sea_half.x * 2.0, sea_half.y * 2.0, 0.006);
-        self.mounted(m, sea, sea_size, 0.0, kind::PARCHMENT, rgba([0.3, 0.38, 0.36], 1.0));
+        parts.push(m.boxed(sea, sea_size, 0.0, kind::PARCHMENT, rgba([0.3, 0.38, 0.36], 1.0)));
         // Rhumb lines out from the rose to the edges of the sea.
         let rose = Vec2::new(1.2, y - 0.85);
         let ink = rgba([0.17, 0.2, 0.18], 1.0);
@@ -1004,7 +1063,7 @@ impl Library {
             let len = reach(rose.x, d.x, sea_c.x, sea_half.x).min(reach(rose.y, d.y, sea_c.y, sea_half.y));
             let mid = rose + d * len * 0.5;
             let line = Vec3::new(len, 0.008, 0.001);
-            self.mounted(m, Vec3::new(mid.x, mid.y, 0.0415), line, a, kind::PARCHMENT, ink);
+            parts.push(m.boxed(Vec3::new(mid.x, mid.y, 0.0415), line, a, kind::PARCHMENT, ink));
         }
         // Each land a cluster of patches, over a slightly larger, darker cluster for its coast.
         let mut r = StdRng::seed_from_u64(0x3a9);
@@ -1016,30 +1075,17 @@ impl Library {
                     (at, size, r.gen_range(-0.8..0.8))
                 })
                 .collect();
+            let coast = rgba([0.36, 0.27, 0.15], 1.0);
             for (j, &(at, size, spin)) in patches.iter().enumerate() {
                 let z = 0.0425 + 0.0005 * j as f32;
-                let coast = Vec3::new(size.x + 0.05, size.y + 0.05, 0.0004);
-                self.mounted(
-                    m,
-                    Vec3::new(at.x, at.y, z),
-                    coast,
-                    spin,
-                    kind::PARCHMENT,
-                    rgba([0.36, 0.27, 0.15], 1.0),
-                );
+                let edge = Vec3::new(size.x + 0.05, size.y + 0.05, 0.0004);
+                parts.push(m.boxed(Vec3::new(at.x, at.y, z), edge, spin, kind::PARCHMENT, coast));
             }
             for (j, &(at, size, spin)) in patches.iter().enumerate() {
                 let z = 0.047 + 0.0005 * j as f32;
-                let tint = [0.62 - 0.04 * k as f32, 0.52 - 0.01 * j as f32, 0.31];
+                let tint = rgba([0.62 - 0.04 * k as f32, 0.52 - 0.01 * j as f32, 0.31], 1.0);
                 let patch = Vec3::new(size.x, size.y, 0.0004);
-                self.mounted(
-                    m,
-                    Vec3::new(at.x, at.y, z),
-                    patch,
-                    spin,
-                    kind::PARCHMENT,
-                    rgba(tint, 1.0),
-                );
+                parts.push(m.boxed(Vec3::new(at.x, at.y, z), patch, spin, kind::PARCHMENT, tint));
             }
         }
         // The compass rose: long points north-south and east-west, short ones between.
@@ -1049,38 +1095,20 @@ impl Library {
             let (len, wid) = if k % 2 == 0 { (0.62, 0.07) } else { (0.4, 0.05) };
             let spin = k as f32 * FRAC_PI_4 + 0.01;
             let at = rose + Vec3::Z * 0.0015 * k as f32;
-            self.mounted(m, at, Vec3::new(len, wid, 0.001), spin, kind::METAL, gilt);
+            parts.push(m.boxed(at, Vec3::new(len, wid, 0.001), spin, kind::METAL, gilt));
         }
-        self.disc(m, rose + Vec3::Z * 0.008, (0.05, 0.002), kind::METAL, gilt);
+        parts.push(self.disc_inst(m, rose + Vec3::Z * 0.008, (0.05, 0.002), kind::METAL, gilt));
         // A cartouche for its title, top left.
         let cart = Vec3::new(-1.25, y + 1.0, 0.057);
-        self.mounted(
-            m,
-            cart,
-            Vec3::new(0.9, 0.34, 0.004),
-            0.0,
-            kind::PARCHMENT,
-            rgba([0.4, 0.3, 0.16], 1.0),
-        );
+        let size = Vec3::new(0.9, 0.34, 0.004);
+        parts.push(m.boxed(cart, size, 0.0, kind::PARCHMENT, rgba([0.4, 0.3, 0.16], 1.0)));
         let label = cart + Vec3::Z * 0.004;
-        self.mounted(
-            m,
-            label,
-            Vec3::new(0.8, 0.26, 0.004),
-            0.0,
-            kind::PARCHMENT,
-            rgba([0.7, 0.6, 0.4], 1.0),
-        );
+        let size = Vec3::new(0.8, 0.26, 0.004);
+        parts.push(m.boxed(label, size, 0.0, kind::PARCHMENT, rgba([0.7, 0.6, 0.4], 1.0)));
         for k in 0..2 {
             let text = label + Vec3::new(-0.05 * k as f32, 0.05 - 0.1 * k as f32, 0.003);
-            self.mounted(
-                m,
-                text,
-                Vec3::new(0.55 - 0.15 * k as f32, 0.025, 0.002),
-                0.0,
-                kind::PARCHMENT,
-                ink,
-            );
+            let size = Vec3::new(0.55 - 0.15 * k as f32, 0.025, 0.002);
+            parts.push(m.boxed(text, size, 0.0, kind::PARCHMENT, ink));
         }
         // The rollers, with gilt finials, and a cord up to a hook.
         let roller = rgba(DARK_WOOD, 1.0);
@@ -1089,22 +1117,40 @@ impl Library {
             let half = Vec3::X * (w * 0.5 + 0.15);
             let at = Vec3::new(0.0, ry, 0.06);
             let ends = (m.at(at - half), m.at(at + half));
-            let i = self.pole_inst(ends.0, ends.1, 0.1, kind::WOOD, roller);
-            self.decor(i);
+            parts.push(self.pole_inst(ends.0, ends.1, 0.1, kind::WOOD, roller));
             for (end, out) in [(ends.0, -m.right()), (ends.1, m.right())] {
                 let turn = Quat::from_rotation_arc(Vec3::Y, out);
-                self.decor(finial.scaled(1.3).at(end, turn, kind::METAL, gilt));
+                parts.push(finial.scaled(1.3).at(end, turn, kind::METAL, gilt));
             }
         }
         let hook = m.at(Vec3::new(0.0, y + h * 0.5 + 0.75, 0.05));
         for s in [-1.0f32, 1.0] {
             let foot = m.at(Vec3::new(s * (w * 0.5 - 0.1), y + h * 0.5 + 0.06, 0.05));
-            let i = self.pole_inst(foot, hook, 0.018, kind::CLOTH, rgba([0.35, 0.25, 0.1], 1.0));
-            self.decor(i);
+            parts.push(self.pole_inst(foot, hook, 0.018, kind::CLOTH, rgba([0.35, 0.25, 0.1], 1.0)));
         }
         let knob = self.shape(Mesh::sphere(16)).sized(Vec3::splat(0.07));
         self.decor(knob.inst(hook, Quat::IDENTITY, kind::METAL, gilt));
-        self.map_wakes(m, Vec2::new(rose.x, rose.y), y);
+        let map = self.mover(hook, Motion::Still, 0.0, None);
+        for p in parts {
+            self.moving(map, p);
+        }
+        let t = Touchable::new(
+            "The great map",
+            "nudge it",
+            m.at(Vec3::new(0.0, y, 0.2)),
+            Vec3::new(w + 0.5, h + 0.2, 0.4),
+        );
+        let t = self.touchable(t.turned(m.rot(0.0)).struck().reach(5.0).riding(map));
+        let swings = Kick::Ring {
+            axis: m.n,
+            amp: 0.03,
+            period: 3.0,
+            secs: 7.0,
+        };
+        self.reacting(map, Reacts::new(t, swings));
+        let roller = m.at(Vec3::new(w * 0.5, y - h * 0.5, 0.06));
+        self.cue(Cue::new(When::Touched(t), Sfx::Knock, roller, 0.35));
+        self.map_wakes(m, map, Vec2::new(rose.x, rose.y), y);
     }
 
     /// A great clock face on a walnut board, at ten to midnight as the library opens.
@@ -1142,6 +1188,67 @@ impl Library {
             false,
         );
         self.moon_dial(m, y + board.y * 0.5);
+        self.clock_strikes(m, centre, y - board.y * 0.5);
+    }
+
+    /// A repeater's cord hanging from under the clock's board (`bottom`), at the wall,
+    /// out of anyone's way: pulled, it dips and swings, and the clock strikes, a glint
+    /// running round its hours. `centre` is the dial's middle (`m`'s offsets).
+    fn clock_strikes(&mut self, m: Mount, centre: Vec3, bottom: f32) {
+        let gilt = rgba(GILT, 1.0);
+        let top = m.at(Vec3::new(1.25, bottom + 0.01, 0.06));
+        let end = top - Vec3::Y * 0.62;
+        let pulled = Kick::Goes {
+            by: Vec3::Y * -0.06,
+            turn: Quat::IDENTITY,
+            secs: 0.2,
+            hold: 0.15,
+        };
+        let t = Touchable::new(
+            "The clock's cord",
+            "pull it",
+            (top + end) * 0.5 - Vec3::Y * 0.15,
+            Vec3::new(0.18, 1.0, 0.18),
+        );
+        let t = self.touchable(t);
+        let cord = self.mover(top, Motion::Still, 0.0, None);
+        self.reacting(cord, Reacts::new(t, pulled));
+        let cord = self.mover(top, Motion::Still, 0.0, Some(cord));
+        let swings = Kick::Ring {
+            axis: m.n,
+            amp: 0.07,
+            period: 1.6,
+            secs: 3.5,
+        };
+        self.reacting(cord, Reacts::new(t, swings).after(0.35));
+        let red = rgba([0.4, 0.05, 0.04], 1.0);
+        let i = self.pole_inst(top, end, 0.014, kind::CLOTH, red);
+        self.moving(cord, i);
+        let tassel = tassel(self);
+        self.moving(cord, tassel.at(end, Quat::IDENTITY, kind::CLOTH, gilt));
+        // Two strokes, high and low, and a glint going round the hours from twelve.
+        let face = m.at(centre + Vec3::Z * 0.13);
+        for (delay, step) in [(0.3, 4), (1.3, 2)] {
+            let cue = Cue::new(When::Touched(t), Sfx::Bell, face, 0.5);
+            self.cue(cue.after(delay).pitched(Pitch::Step(step)));
+        }
+        for k in 0..12 {
+            let a = FRAC_PI_2 - k as f32 * TAU / 12.0;
+            let at = m.at(centre + Vec3::new(libm::cosf(a), libm::sinf(a), 0.0) * 1.0 + Vec3::Z * 0.14);
+            self.sparks(Sparks {
+                delay: 0.3 + k as f32 * 0.08,
+                lasts: Some(0.15),
+                spread: Vec3::splat(0.04),
+                rate: 80.0,
+                vel: m.n * 0.15,
+                jitter: Vec3::splat(0.08),
+                lift: 0.0,
+                drag: 1.0,
+                life: 1.0,
+                size: Vec3::splat(0.024),
+                ..Sparks::burst(When::Touched(t), at)
+            });
+        }
     }
 
     /// Panelling round the walls below a rail: a skirting, the panels with stiles
@@ -1260,21 +1367,21 @@ impl Library {
 
     fn build_stacks(&mut self, rng: &mut StdRng) {
         let mut titles = HashSet::new();
-        let rows_z = [-12.0f32, -4.0, 4.0, 12.0];
+        let e = END_CASE;
         for wing in 0..2 {
             let xs: [f32; 3] = if wing == 0 {
-                [-19.0, -19.0 + UNIT_PITCH, -19.0 + 2.0 * UNIT_PITCH]
+                [-e, -e + UNIT_PITCH, -e + 2.0 * UNIT_PITCH]
             } else {
-                [19.0 - 2.0 * UNIT_PITCH, 19.0 - UNIT_PITCH, 19.0]
+                [e - 2.0 * UNIT_PITCH, e - UNIT_PITCH, e]
             };
             // Unit geometry.
-            for &rz in &rows_z {
+            for &rz in &ROWS_Z {
                 for &cx in &xs {
                     self.bookcase(Vec3::new(cx, 0.0, rz), true);
                 }
             }
             let mut cat = self.catalog.departments[wing].categories.start;
-            for &rz in &rows_z {
+            for &rz in &ROWS_Z {
                 for nz in [-1.0f32, 1.0] {
                     let normal = Vec3::new(0.0, 0.0, nz);
                     let right = Vec3::Y.cross(normal);
@@ -1304,7 +1411,7 @@ impl Library {
         self.rug(rug);
 
         // Reading tables with chairs and candles, and a green-shaded lamp on each.
-        for (tx, tz) in [(-4.5f32, -2.6f32), (4.5, -2.6), (-4.5, 2.6), (4.5, 2.6)] {
+        for (tx, tz) in TABLES {
             self.reading_table(Vec3::new(tx, 0.0, tz));
             self.desk_lamp(Vec3::new(tx + 0.25, TABLE_H, tz - tz.signum() * 0.38));
         }
@@ -1358,7 +1465,7 @@ impl Library {
             kind::PLAIN,
             [0.02, 0.015, 0.012],
         ));
-        hearth_fire(self, fc + Vec3::new(0.0, 0.0, -0.75));
+        let fire = hearth_fire(self, fc + Vec3::new(0.0, 0.0, -0.75));
         self.collide(
             fc + Vec3::new(-2.5, 0.0, -1.7),
             fc + Vec3::new(2.5, 3.0, 0.0),
@@ -1370,7 +1477,8 @@ impl Library {
             fc + Vec3::new(1.6, HALL_H, 0.0),
             Stops::ALL,
         );
-        self.light(
+        self.light_riding(
+            fire,
             fc + Vec3::new(0.0, 0.8, -1.6),
             11.0,
             [1.0, 0.45, 0.15],
@@ -1383,8 +1491,248 @@ impl Library {
         // where no pile ever lay (the reading room's middle is kept clear of piles,
         // and these stand more than a spot's clearance inside it) and clear of the
         // Gathering Charm's heap at the hub.
-        self.armillary(Vec3::new(-2.0, 0.0, -5.4));
-        self.lectern(Vec3::new(2.0, 0.0, -5.4));
+        self.armillary(ARMILLARY);
+        self.lectern(LECTERN);
+
+        // On the piers either side of the West Wing's opening, facing the reading room:
+        // the bell that calls the familiars home, and the plan of the library.
+        let pier = |z: f32| Mount {
+            at: Vec3::new(-VEIL_X + 0.35, 0.0, z),
+            n: Vec3::X,
+        };
+        self.recall_bell(pier(COLUMNS_Z[1]));
+        self.plan_board(pier(COLUMNS_Z[2]));
+    }
+
+    /// The recall bell, hung from a wrought bracket on a pier (`m`, on its face): rung,
+    /// it swings, its clapper and tassel a beat behind, and every familiar at its post
+    /// comes home. Above anyone's head where it swings.
+    fn recall_bell(&mut self, m: Mount) {
+        let (iron, brass, gilt) = (rgba(IRON, 1.0), rgba(BRASS, 1.0), rgba(GILT, 1.0));
+        let bronze = rgba([0.6, 0.4, 0.15], 1.0);
+        let (bar_y, out) = (2.84f32, 0.3f32);
+        // A plate on the stone, a bar out from it braced by a quarter round, a curl
+        // under its end, and a gilt knob there.
+        let i = self.disc_inst(m, Vec3::new(0.0, bar_y - 0.1, 0.006), (0.06, 0.012), kind::METAL, brass);
+        self.decor(i);
+        let i = self.pole_inst(
+            m.at(Vec3::new(0.0, bar_y, 0.0)),
+            m.at(Vec3::new(0.0, bar_y, out + 0.06)),
+            0.024,
+            kind::METAL,
+            iron,
+        );
+        self.decor(i);
+        let (corner, plane) = (m.at(Vec3::new(0.0, bar_y - 0.2, 0.2)), (m.n, Vec3::Y));
+        self.arc(
+            corner,
+            plane,
+            (0.2, 0.02, 0.02),
+            (FRAC_PI_2, PI, 8),
+            (kind::METAL, iron),
+        );
+        let curl = m.at(Vec3::new(0.0, bar_y - 0.05, out - 0.13));
+        self.arc(curl, plane, (0.035, 0.014, 0.014), (0.0, TAU, 16), (kind::METAL, iron));
+        let knob = self.shape(Mesh::sphere(12)).sized(Vec3::splat(0.045));
+        self.decor(knob.inst(
+            m.at(Vec3::new(0.0, bar_y, out + 0.075)),
+            Quat::IDENTITY,
+            kind::METAL,
+            gilt,
+        ));
+        // The bell: a loop round the bar, a stem down to its crown, a flared shell with
+        // a rolled lip, and a clapper inside with a tassel hanging out of the mouth.
+        let hang = m.at(Vec3::new(0.0, bar_y, out - 0.03));
+        let mouth = hang - Vec3::Y * 0.27;
+        let bell = self.mover(hang, Motion::Still, 0.0, None);
+        let link = self.arc_inst(
+            hang,
+            (m.right(), Vec3::Y),
+            (0.024, 0.008, 0.008),
+            (0.0, TAU, 16),
+            (kind::METAL, iron),
+        );
+        self.moving(bell, link);
+        let stem = self.pole_inst(
+            hang - Vec3::Y * 0.02,
+            mouth + Vec3::Y * 0.215,
+            0.014,
+            kind::METAL,
+            bronze,
+        );
+        self.moving(bell, stem);
+        let shell = self.turned_open(
+            &[
+                (0.095, 0.0),
+                (0.091, 0.012),
+                (0.079, 0.032),
+                (0.067, 0.065),
+                (0.061, 0.105),
+                (0.059, 0.15),
+                (0.052, 0.18),
+                (0.036, 0.198),
+                (0.0, 0.205),
+            ],
+            32,
+        );
+        self.moving(bell, shell.at(mouth, Quat::IDENTITY, kind::METAL, bronze));
+        let lip = self.arc_inst(
+            mouth,
+            (m.right(), m.n),
+            (0.092, 0.012, 0.012),
+            (0.0, TAU, 32),
+            (kind::METAL, bronze),
+        );
+        self.moving(bell, lip);
+        let t = Touchable::new(
+            "The recall bell",
+            "ring it",
+            m.at(Vec3::new(0.0, bar_y - 0.24, out - 0.03)),
+            Vec3::new(0.26, 0.48, 0.26),
+        );
+        let t = self.touchable(t.turned(m.rot(0.0)).does(Does::Recall));
+        let rung = |amp: f32| Kick::Ring {
+            axis: m.right(),
+            amp,
+            period: 0.95,
+            secs: 3.2,
+        };
+        self.reacting(bell, Reacts::new(t, rung(0.26)));
+        let clapper = self.mover(hang, Motion::Still, 0.0, Some(bell));
+        self.reacting(clapper, Reacts::new(t, rung(0.16)).after(0.12));
+        let ball = mouth + Vec3::Y * 0.035;
+        let rod = self.pole_inst(mouth + Vec3::Y * 0.19, ball, 0.008, kind::METAL, iron);
+        self.moving(clapper, rod);
+        let knocker = self.shape(Mesh::sphere(12)).sized(Vec3::splat(0.034));
+        self.moving(clapper, knocker.inst(ball, Quat::IDENTITY, kind::METAL, iron));
+        let tassel = tassel(self).scaled(0.6);
+        let red = rgba([0.45, 0.06, 0.05], 1.0);
+        self.moving(
+            clapper,
+            tassel.at(ball - Vec3::Y * 0.015, Quat::IDENTITY, kind::CLOTH, red),
+        );
+        self.cue(Cue::new(When::Touched(t), Sfx::Bell, mouth, 0.5).pitched(Pitch::Step(0)));
+        self.sparks(Sparks {
+            lasts: Some(0.4),
+            spread: Vec3::new(0.12, 0.06, 0.12),
+            rate: 40.0,
+            vel: Vec3::Y * 0.35,
+            life: 1.4,
+            size: Vec3::splat(0.012),
+            ..Sparks::burst(When::Touched(t), mouth + Vec3::Y * 0.1)
+        });
+    }
+
+    /// The plan of the library, framed on a pier (`m`, on its face) at eye height: the
+    /// Hall drawn in ink as it lies to one looking at it from the reading room (the
+    /// West Wing up, the north windows to the right), and where it hangs marked in red.
+    /// Touched, the game's plan of every room opens.
+    fn plan_board(&mut self, m: Mount) {
+        let (w, h, y) = (0.62f32, 0.86f32, 1.62f32);
+        let gilt = rgba(GILT, 1.0);
+        self.mounted(
+            m,
+            Vec3::new(0.0, y, 0.01),
+            Vec3::new(w, h, 0.02),
+            0.0,
+            kind::WOOD,
+            rgba(WALNUT, 1.0),
+        );
+        for s in [-1.0f32, 1.0] {
+            let rail = Vec3::new(0.0, y + s * (h * 0.5 - 0.02), 0.032);
+            self.mounted(m, rail, Vec3::new(w, 0.04, 0.024), 0.0, kind::METAL, gilt);
+            let stile = Vec3::new(s * (w * 0.5 - 0.02), y, 0.032);
+            self.mounted(m, stile, Vec3::new(0.04, h - 0.08, 0.024), 0.0, kind::METAL, gilt);
+        }
+        let mut sheet = m.boxed(
+            Vec3::new(0.0, y, 0.023),
+            Vec3::new(w - 0.06, h - 0.06, 0.004),
+            0.0,
+            kind::PARCHMENT,
+            rgba([0.72, 0.64, 0.46], 1.0),
+        );
+        sheet.param = 3;
+        self.decor(sheet);
+        // The Hall at 1:80 about `mid` on the sheet: a point in the world's plan is up
+        // the sheet as it lies west, and right as it lies north.
+        let (k, mid) = (0.0125f32, Vec2::new(0.0, y - 0.03));
+        let on = |p: Vec2| mid + Vec2::new(-p.y, -p.x) * k;
+        let ink = rgba([0.16, 0.11, 0.07], 1.0);
+        // Each kind of mark a millimetre before the last, so none shares a plane with
+        // another where they cross.
+        let mark = |lib: &mut Self, (a, b): (Vec2, Vec2), layer: u32, color: [f32; 4]| {
+            let (lo, hi) = (on(a).min(on(b)), on(a).max(on(b)));
+            let at = ((lo + hi) * 0.5).extend(0.0262 + 0.0012 * layer as f32);
+            let size = (hi - lo).max(Vec2::splat(0.003)).extend(0.0006);
+            lib.mounted(m, at, size, 0.0, kind::PLAIN, color);
+        };
+        let (hx, hz, t) = (HALL_X, HALL_Z, 0.25);
+        for (a, b) in [
+            (Vec2::new(-hx, -hz), Vec2::new(hx, -hz + t)),
+            (Vec2::new(-hx, hz - t), Vec2::new(hx, hz)),
+            (Vec2::new(-hx, -hz + t), Vec2::new(-hx + t, hz - t)),
+            (Vec2::new(hx - t, -hz + t), Vec2::new(hx, hz - t)),
+        ] {
+            mark(self, (a, b), 0, ink);
+        }
+        // The windows, pale in the north wall; the piers and the hearth.
+        for x in WINDOWS_X {
+            let a = Vec2::new(x - WIN_HALF, -hz);
+            mark(
+                self,
+                (a, a + Vec2::new(2.0 * WIN_HALF, t)),
+                1,
+                rgba([0.5, 0.56, 0.62], 1.0),
+            );
+        }
+        for sx in [-VEIL_X, VEIL_X] {
+            for z in COLUMNS_Z {
+                let c = Vec2::new(sx, z);
+                mark(self, (c - Vec2::splat(0.4), c + Vec2::splat(0.4)), 1, ink);
+            }
+        }
+        mark(self, (Vec2::new(-2.4, hz - 1.6), Vec2::new(2.4, hz)), 1, ink);
+        // The cases in their rows, the tables, the sphere and the lectern.
+        for x0 in [-END_CASE - UNIT_PITCH * 0.5, END_CASE - UNIT_PITCH * 2.5] {
+            for z in ROWS_Z {
+                let a = Vec2::new(x0, z - UNIT_DEPTH * 0.5);
+                mark(self, (a, a + Vec2::new(UNIT_PITCH * 3.0, UNIT_DEPTH)), 2, ink);
+            }
+        }
+        for (tx, tz) in TABLES {
+            let c = Vec2::new(tx, tz);
+            mark(self, (c - Vec2::new(1.1, 0.5), c + Vec2::new(1.1, 0.5)), 2, ink);
+        }
+        for p in [ARMILLARY, LECTERN] {
+            let c = Vec2::new(p.x, p.z);
+            mark(self, (c - Vec2::splat(0.4), c + Vec2::splat(0.4)), 2, ink);
+        }
+        // Here, on this pier.
+        let here = on(Vec2::new(m.at.x, m.at.z)).extend(0.0305);
+        let dot = self.disc_inst(m, here, (0.008, 0.002), kind::EMISSIVE, [0.75, 0.08, 0.05, 0.6]);
+        self.decor(dot);
+        // Its title over it, and the wings named in their margins.
+        let lettered = |lib: &mut Self, words: &str, at: Vec2, em: f32, width: f32| {
+            let style = Style {
+                em,
+                tracking: 0.08,
+                lettering: Lettering::Ink,
+                color: ink,
+            };
+            let centre = m.at(at.extend(0.0265));
+            text::set_line(&mut lib.text, words, style, centre, m.right(), Vec3::Y, width);
+        };
+        lettered(self, "THE HALL", Vec2::new(0.0, y + h * 0.5 - 0.075), 0.034, w - 0.12);
+        lettered(self, "WEST WING", on(Vec2::new(-22.2, 0.0)), 0.018, 0.3);
+        lettered(self, "READING ROOM", on(Vec2::ZERO), 0.014, 0.2);
+        lettered(self, "EAST WING", on(Vec2::new(22.2, 0.0)), 0.018, 0.3);
+        let t = Touchable::new(
+            "The plan of the library",
+            "look at it",
+            m.at(Vec3::new(0.0, y, 0.03)),
+            Vec3::new(w, h, 0.06),
+        );
+        self.touchable(t.turned(m.rot(0.0)).does(Does::Plan));
     }
 
     /// What dresses the hearth: a fender, firedogs and fire irons inside the
@@ -1596,7 +1944,8 @@ impl Library {
     }
 
     /// A banker's lamp standing on a table at `p`: a brass stem on a stepped foot
-    /// under a half-round shade of green cased glass, white inside, lit from under it.
+    /// under a half-round shade of green cased glass, white inside, lit from under it,
+    /// switched off and on again by a pull chain.
     fn desk_lamp(&mut self, p: Vec3) {
         let brass = rgba(BRASS, 1.0);
         let foot = self.turned(
@@ -1642,21 +1991,55 @@ impl Library {
                 Vec3::ONE,
             );
         }
-        let glass = self.shape(glass);
-        self.decor(glass.at(axis, along, kind::CRYSTAL, [0.02, 0.17, 0.065, 0.3]));
-        let lining = self.shape(band(0.0785, 0.0765, 0.388));
-        self.decor(lining.at(axis, along, kind::PAPER, [1.0, 0.86, 0.6, 0.9]));
         let collar = self.shape(Mesh::cylinder(16)).sized(Vec3::new(0.05, 0.03, 0.05));
         self.decor(collar.inst(axis - Vec3::Y * 0.005, Quat::IDENTITY, kind::METAL, brass));
+        // The shade, its lining and the lamp in it, lit or dark together: switched by
+        // the pull chain hanging under the shade, which swings as it is let go.
+        let glass = self.shape(glass);
+        let lining = self.shape(band(0.0785, 0.0765, 0.388));
         let tube = self.shape(Mesh::cylinder(12)).sized(Vec3::new(0.028, 0.26, 0.028));
+        let lamp = self.mover(axis, Motion::Still, 0.0, None);
+        self.moving(lamp, glass.at(axis, along, kind::CRYSTAL, [0.02, 0.17, 0.065, 0.3]));
+        self.moving(lamp, lining.at(axis, along, kind::PAPER, [1.0, 0.86, 0.6, 0.9]));
         let lit = [1.0, 0.82, 0.55, 4.0];
-        self.decor(tube.inst(
-            axis + Vec3::Y * 0.035,
-            along * Quat::from_rotation_x(FRAC_PI_2),
-            kind::EMISSIVE,
-            lit,
-        ));
-        self.light(p + Vec3::Y * 0.25, 3.2, [1.0, 0.82, 0.55], 0.7, LightKind::Static);
+        let across = along * Quat::from_rotation_x(FRAC_PI_2);
+        self.moving(lamp, tube.inst(axis + Vec3::Y * 0.035, across, kind::EMISSIVE, lit));
+        self.light_riding(lamp, p + Vec3::Y * 0.25, 3.2, [1.0, 0.82, 0.55], 0.7, LightKind::Static);
+        let lamp_box = Touchable::new(
+            "A banker's lamp",
+            "switch it off",
+            p + Vec3::Y * 0.23,
+            Vec3::new(0.44, 0.46, 0.2),
+        );
+        let t = self.touchable(lamp_box.toggles("switch it on"));
+        let off = Kick::Flips {
+            by: Vec3::ZERO,
+            turn: Quat::IDENTITY,
+            scale: 1.0,
+            glow: 0.0,
+            secs: 0.2,
+        };
+        self.reacting(lamp, Reacts::new(t, off));
+        let hook = p + Vec3::new(0.075, 0.345, 0.0);
+        let chain = self.mover(hook, Motion::Still, 0.0, None);
+        let link = self.pole_inst(hook, hook - Vec3::Y * 0.1, 0.004, kind::METAL, brass);
+        self.moving(chain, link);
+        let pull = self.turned(
+            &[(0.0, 0.0), (0.006, 0.004), (0.008, 0.014), (0.004, 0.024), (0.0, 0.026)],
+            8,
+        );
+        self.moving(
+            chain,
+            pull.at(hook - Vec3::Y * 0.126, Quat::IDENTITY, kind::METAL, brass),
+        );
+        let swing = Kick::Ring {
+            axis: Vec3::new(0.5, 0.0, 1.0),
+            amp: 0.35,
+            period: 0.65,
+            secs: 2.5,
+        };
+        self.reacting(chain, Reacts::new(t, swing));
+        self.cue(Cue::new(When::Touched(t), Sfx::Click, hook, 0.4));
     }
 
     /// An armillary sphere on a turned stand at `c`: horizon, meridian, equator and
@@ -1749,6 +2132,16 @@ impl Library {
             .shape(Mesh::cylinder(8))
             .sized(Vec3::new(0.02, 2.0 * r + 0.16, 0.02));
         self.decor(rod.inst(o, axis, kind::METAL, brass));
+        // Spun by hand, the heavens whirl round their pole a turn and a half, slowing.
+        let t = Touchable::new("The armillary sphere", "spin it", o, Vec3::new(1.15, 1.0, 1.15));
+        let t = self.touchable(t);
+        let spun = Kick::Spin {
+            axis: pole,
+            angle: TAU * 1.5,
+            secs: 7.0,
+        };
+        self.reacting(heavens, Reacts::new(t, spun));
+        self.cue(Cue::new(When::Touched(t), Sfx::Whirr, o, 0.4));
         self.collide(
             c - Vec3::new(0.62, 0.0, 0.62),
             c + Vec3::new(0.62, 1.86, 0.62),
@@ -1889,6 +2282,55 @@ impl Library {
         let upright = desk * Quat::from_rotation_z(FRAC_PI_2);
         let at = top(Vec3::Y * (0.047 + 0.165));
         self.moving(turn, Inst::new(at, upright, leaf, kind::PARCHMENT, paper, 0));
+        let size = Vec3::new(0.8, 0.14, 0.56);
+        let t = Touchable::new("The great book", "turn a leaf", on_desk(book + Vec3::Y * 0.07), size);
+        let t = self.touchable(t.turned(desk).toggles("turn it back"));
+        // A leaf of its own turned by hand, written on both sides: lying sunk in the
+        // right-hand page, a touch turns it over onto the left, and back. Two halves of
+        // the turn, one riding the other, as a turn past a half one can't be eased.
+        let lie = 1.78;
+        let half = Kick::Flips {
+            by: Vec3::ZERO,
+            turn: Quat::from_axis_angle(axis, lie),
+            scale: 1.0,
+            glow: 1.0,
+            secs: 1.3,
+        };
+        let turned = self.mover(spine, Motion::Still, 0.0, None);
+        self.reacting(turned, Reacts::new(t, half));
+        let turned = self.mover(spine, Motion::Still, 0.0, Some(turned));
+        self.reacting(turned, Reacts::new(t, half));
+        let rest = Quat::from_axis_angle(axis, -lie);
+        let laid = |p: Vec3, rot: Quat| (spine + rest * (p - spine), rest * rot);
+        let (p, rot) = laid(at, upright);
+        self.moving(turned, Inst::new(p, rot, leaf, kind::PARCHMENT, paper, 0));
+        for side in [-1.0f32, 1.0] {
+            for line in 0..7 {
+                let len = if line % 3 == 1 { 0.15 } else { 0.22 };
+                let along = 0.2 - (0.22 - len) * 0.5 - 0.165;
+                let on_leaf = Vec3::new(along, side * 0.0026, -0.17 + line as f32 * 0.055);
+                let (p, rot) = laid(at + upright * on_leaf, upright);
+                let glow = [0.3, 0.55, 1.0, 1.6];
+                let script = Inst::new(p, rot, Vec3::new(len, 0.003, 0.012), kind::CRYSTAL, glow, 0);
+                self.moving(turned, script);
+            }
+        }
+        self.cue(Cue::new(When::Touched(t), Sfx::Page, spine, 0.45));
+        // As it lands, a breath of light lifts off the pages.
+        self.sparks(Sparks {
+            delay: 1.0,
+            lasts: Some(0.3),
+            spread: Vec3::new(0.3, 0.02, 0.18),
+            rate: 40.0,
+            vel: Vec3::Y * 0.25,
+            jitter: Vec3::splat(0.08),
+            lift: 0.05,
+            drag: 1.2,
+            life: 1.4,
+            rgba: [0.55, 0.75, 1.0, 2.2],
+            size: Vec3::splat(0.01),
+            ..Sparks::burst(When::Touched(t), spine + Vec3::Y * 0.03)
+        });
         // Motes of light over it, each bobbing in its own time, the lot turning slowly.
         let over = on_desk(book) + Vec3::Y * 0.05;
         let cloud = self.mover(
@@ -1900,6 +2342,13 @@ impl Library {
             0.0,
             None,
         );
+        // The turning leaf stirs them round.
+        let stirred = Kick::Spin {
+            axis: Vec3::Y,
+            angle: 2.5,
+            secs: 4.0,
+        };
+        self.reacting(cloud, Reacts::new(t, stirred).after(0.3));
         let mut r = StdRng::seed_from_u64(0x1ec7);
         for k in 0..11 {
             let up = 0.1 + k as f32 * 0.07;
@@ -1934,7 +2383,7 @@ impl Library {
                 .collect();
             pool.shuffle(rng);
             if wing == 0 {
-                for (tx, tz) in [(-4.5f32, -2.6f32), (4.5, -2.6), (-4.5, 2.6), (4.5, 2.6)] {
+                for (tx, tz) in TABLES {
                     let n = rng.gen_range(14..28).min(pool.len());
                     let books: Vec<u32> = pool.drain(..n).collect();
                     self.add_pile(rng, 0, Vec2::new(tx - 0.35, tz), 0.32, books);
@@ -2103,9 +2552,9 @@ impl Library {
     /// When the West Wing is in order the map at its end wakes, once its runner is
     /// down: the compass rose kindles, turning into place as it grows, and a model ship
     /// rises out of the sea and sails across it from then on, resting at either end
-    /// and turning about there. `rose` is the rose's middle on the map and `y` the
-    /// map's (`m`'s offsets).
-    fn map_wakes(&mut self, m: Mount, rose: Vec2, y: f32) {
+    /// and turning about there; both ride `map`, the mover the map hangs on. `rose` is
+    /// the rose's middle on the map and `y` the map's (`m`'s offsets).
+    fn map_wakes(&mut self, m: Mount, map: u32, rose: Vec2, y: f32) {
         let fin = Finish::Room(0);
         let gold = [1.0, 0.72, 0.32, 0.75];
         let centre = m.at(Vec3::new(rose.x, rose.y, 0.0645));
@@ -2125,7 +2574,7 @@ impl Library {
             turn: Quat::from_axis_angle(m.n, turn),
             scale: 1.0,
         };
-        let g = self.mover(centre, Motion::Still, 0.0, None);
+        let g = self.mover(centre, Motion::Still, 0.0, Some(map));
         self.awaiting(g, Awaits::new(fin, grows).after(WING_WAKES).over(2.0));
         let g = self.mover(centre, Motion::Still, 0.0, Some(g));
         self.awaiting(g, Awaits::new(fin, turns).after(WING_WAKES).over(2.6));
@@ -2166,7 +2615,7 @@ impl Library {
             from: -m.n * 0.27,
             grow: 0.0,
         };
-        let ship = self.mover(start, slide, 0.0, None);
+        let ship = self.mover(start, slide, 0.0, Some(map));
         let ship = self.mover(start, about, period * 3.0 / 16.0, Some(ship));
         let ship = self.mover(start, Motion::Still, 0.0, Some(ship));
         self.awaiting(ship, Awaits::new(fin, rises).after(WING_WAKES + 0.6).over(2.4));
@@ -2429,14 +2878,16 @@ fn star_outline(tips: &[f32], inner: f32) -> Vec<Vec2> {
 }
 
 /// The fire on the hearth, `c` under its middle: logs on a bed of embers, flames
-/// licking up off them, and a wisp of smoke going up the flue.
-fn hearth_fire(lib: &mut Library, c: Vec3) {
+/// licking up off them, and a wisp of smoke going up the flue. Poked, it flares and
+/// sparks fly up the flue; its light rides what it gives back (the mover).
+fn hearth_fire(lib: &mut Library, c: Vec3) -> u32 {
     let log = lib.shape(Mesh::cylinder(12)).sized(Vec3::new(0.14, 0.9, 0.14));
     for (i, (x, ang)) in [(-0.3f32, 0.3f32), (0.25, -0.25), (0.0, 0.05)].into_iter().enumerate() {
         let p = c + Vec3::new(x, 0.12 + i as f32 * 0.07, 0.0);
         let lie = Quat::from_rotation_y(ang) * Quat::from_rotation_z(FRAC_PI_2);
         lib.decor(log.inst(p, lie, kind::WOOD, [0.08, 0.04, 0.02, 1.0]));
     }
+    let fire = lib.mover(c + Vec3::Y * 0.4, Motion::Still, 0.0, None);
     let mut embers = Inst::aabox(
         c + Vec3::new(0.0, 0.035, 0.03),
         Vec3::new(1.1, 0.05, 0.32),
@@ -2445,22 +2896,51 @@ fn hearth_fire(lib: &mut Library, c: Vec3) {
     );
     embers.color[3] = 2.5;
     embers.param = 1;
-    lib.decor(embers);
+    lib.moving(fire, embers);
     // A broad sheet of flame along the logs, and tongues off it at either end.
     for (at, size, turn) in [
         (Vec3::new(0.0, 0.62, 0.0), Vec3::new(1.2, 0.85, 0.34), 0.0f32),
         (Vec3::new(-0.38, 0.5, 0.04), Vec3::new(0.5, 0.55, 0.24), 0.5),
         (Vec3::new(0.4, 0.47, -0.03), Vec3::new(0.45, 0.5, 0.24), -0.4),
     ] {
-        lib.translucent(Inst::new(
-            c + at,
-            Quat::from_rotation_y(turn),
-            size,
-            kind::FIRE,
-            [1.0, 0.5, 0.16, 2.5],
-            1,
-        ));
+        lib.moving(
+            fire,
+            Inst::new(
+                c + at,
+                Quat::from_rotation_y(turn),
+                size,
+                kind::FIRE,
+                [1.0, 0.5, 0.16, 2.5],
+                1,
+            ),
+        );
     }
+    // Touched through the fireplace's mouth, across the hearthstone (the guard round
+    // it, a solid, hides the fire itself from the aim).
+    let t = Touchable::new(
+        "The fire",
+        "poke it",
+        c + Vec3::new(0.0, 1.0, -0.9),
+        Vec3::new(2.8, 1.5, 0.5),
+    );
+    let t = lib.touchable(t);
+    lib.reacting(fire, Reacts::new(t, Kick::Flares { glow: 1.8, secs: 3.0 }));
+    lib.cue(Cue::new(When::Touched(t), Sfx::Stoke, c + Vec3::Y * 0.4, 0.5));
+    // Sparks up into the dark of the flue, dying before the lintel.
+    lib.sparks(Sparks {
+        lasts: Some(0.6),
+        spread: Vec3::new(0.4, 0.1, 0.1),
+        rate: 70.0,
+        vel: Vec3::Y * 1.1,
+        jitter: Vec3::new(0.2, 0.35, 0.08),
+        lift: 0.5,
+        drag: 0.8,
+        wander: 0.8,
+        life: 1.1,
+        rgba: [1.6, 0.55, 0.12, 3.0],
+        size: Vec3::splat(0.012),
+        ..Sparks::burst(When::Touched(t), c + Vec3::new(0.0, 0.55, 0.06))
+    });
     // Up into the dark under the lintel.
     lib.translucent(Inst::new(
         c + Vec3::new(0.0, 1.45, 0.08),
@@ -2470,6 +2950,7 @@ fn hearth_fire(lib: &mut Library, c: Vec3) {
         [0.4, 0.38, 0.36, 0.5],
         0,
     ));
+    fire
 }
 
 /// A clock on the mantel at `shelf` (the shelf's top, under the clock's middle): a
