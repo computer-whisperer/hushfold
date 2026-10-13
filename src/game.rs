@@ -862,7 +862,7 @@ impl Game {
                 )
             })
             .collect();
-        Game {
+        let mut g = Game {
             state: vec![BookState::Loose; n],
             pos,
             rot,
@@ -948,7 +948,11 @@ impl Game {
             save_path: None,
             layout,
             lib,
-        }
+        };
+        // Posed from the start, so what goes with a mover is where it is before a
+        // frame has run.
+        g.pose_movers();
+        g
     }
 
     /// The level of skill `u` in use: learned, unless turned down.
@@ -3351,6 +3355,9 @@ mod tests {
                     continue;
                 }
                 tried += 1;
+                // Carrying the book, as one filing it does: a ladder in front of the
+                // case keeps the aim from a run you carry nothing for.
+                g.held = vec![b as u32];
                 match g.compute_aim() {
                     Aim::Shelf { face, run: Some(r), .. } if face == face_id && r.series == series => {}
                     other => {
