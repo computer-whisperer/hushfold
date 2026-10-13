@@ -7,8 +7,8 @@
 //! Each side of a row finished, ivy hangs in festoons along its cornice. The room
 //! finished, the garden comes into bloom (`in_bloom`).
 //!
-//! To touch: the moonflowers glow up as you come near, and each chimes its note and
-//! nods when brushed; the drying herbs swing and shed petals when a thrown book strikes
+//! To touch: the moonflowers glow up as you come near, and a click on one chimes its
+//! note as it nods; the drying herbs swing and shed petals when a thrown book strikes
 //! them; the bell glass rings when tapped and its seedling stirs.
 
 use super::*;
@@ -534,7 +534,7 @@ fn note(frame: &RoomFrame, p: Vec3) -> usize {
 }
 
 /// A moonflower on its stem `h` tall from `p`, stirring as if in a breeze: its mover.
-/// It glows the brighter the nearer you are; brushed, it nods on its stem, chiming
+/// It glows the brighter the nearer you are; clicked, it nods on its stem, chiming
 /// step `note` of the scale, and its bloom flares and sheds a few glints of pollen.
 fn moonflower(lib: &mut Library, kit: &Kit, bloom: Shape, p: Vec3, h: f32, note: usize, rng: &mut StdRng) -> u32 {
     let turn = rng.gen_range(0.0..TAU);
@@ -556,8 +556,8 @@ fn moonflower(lib: &mut Library, kit: &Kit, bloom: Shape, p: Vec3, h: f32, note:
     let top = p + up * h;
     let head = lib.mover(top, Motion::Still, 0.0, Some(m));
     lib.moving(head, flower.at(top, rot, kind::CRYSTAL, MOONFLOWER));
-    let brushed = Touchable::new("A moonflower", "brush it", top + up * 0.05, Vec3::new(0.2, 0.16, 0.2));
-    let t = lib.touchable(brushed.riding(head));
+    let aimed = Touchable::new("A moonflower", "brush it", top + up * 0.05, Vec3::new(0.2, 0.16, 0.2));
+    let t = lib.touchable(aimed.riding(head));
     let nods = Kick::Ring {
         axis,
         amp: 0.12,
@@ -842,7 +842,7 @@ fn potting_bench(lib: &mut Library, frame: &RoomFrame, kit: &Kit, rng: &mut StdR
     lib.reacting(glass, Reacts::new(t, shivers));
     let stirs = Kick::Ring {
         axis: frame.across(),
-        amp: 0.28,
+        amp: 0.18,
         period: 0.9,
         secs: 2.5,
     };

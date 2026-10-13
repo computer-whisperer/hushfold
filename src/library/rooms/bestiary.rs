@@ -657,19 +657,21 @@ fn skeleton(lib: &mut Library, frame: &RoomFrame) -> (u32, [Vec3; 2]) {
         period: 19.0,
     };
     let mut hung = lib.mover(pivot, rock, 0.0, Some(hung));
-    // A thrown book striking it, or a touch from under it, swings it on its chains,
-    // its spine going from side to side and settling: its body (o, half across,
-    // heights), and its wings, struck the harder.
-    for (o, a, y, amp) in [
-        ((17.0, 29.4), 0.75, (3.0, 4.8), 0.05),
-        ((20.4, 23.5), 3.7, (4.25, 5.0), 0.07),
+    // A thrown book striking it, or a touch from under it, swings it on its chains
+    // from side to side, settling: its body (across, o, heights), or harder, either
+    // wing, which lifts first (a turn about `v` lowers +a).
+    let wing = ((20.4, 23.5), (4.25, 5.0), 0.07);
+    for (a, (o, y, amp), axis) in [
+        ((-0.75, 0.75), ((17.0, 29.4), (3.0, 4.8), 0.05), v),
+        ((-3.7, -0.75), wing, v),
+        ((0.75, 3.7), wing, -v),
     ] {
-        let at = frame.at(0.0, (o.0 + o.1) * 0.5, (y.0 + y.1) * 0.5);
-        let size = frame.size(2.0 * a, y.1 - y.0, o.1 - o.0);
+        let at = frame.at((a.0 + a.1) * 0.5, (o.0 + o.1) * 0.5, (y.0 + y.1) * 0.5);
+        let size = frame.size(a.1 - a.0, y.1 - y.0, o.1 - o.0);
         let t = lib.touchable(Touchable::new(SKELETON, "set it swaying", at, size).struck());
         hung = lib.mover(pivot, Motion::Still, 0.0, Some(hung));
         let swings = Kick::Ring {
-            axis: v,
+            axis,
             amp,
             period: 2.4,
             secs: 7.0,
@@ -1171,7 +1173,8 @@ fn hatchling(lib: &mut Library, frame: &RoomFrame, foot: Vec3) {
     let looking = lib.mover(neck, look, 0.0, Some(watching));
     lib.awaiting(looking, Awaits::starts(fin).after(HATCH + 3.2).over(3.0));
     // Stroked, it lifts its snout and puffs smoke and a few embers. Lifted, its nose
-    // is near the line it turns about, so the puff leaves its nose wherever it looks.
+    // is nearer the line it turns about, so wherever it looks the puff (which stays
+    // put) leaves within a few centimetres of it.
     let snout_up = 0.5;
     let puffs = lib.mover(neck, Motion::Still, 0.0, Some(looking));
     let lifts = Kick::Goes {
