@@ -867,13 +867,7 @@ fn globe(lib: &mut Library, f: &RoomFrame) {
         ..Sparks::burst(fin, centre)
     });
     lib.sparks(Sparks::motes(fin, centre + Vec3::Y * 0.4, Vec3::new(1.6, 1.0, 1.6)));
-    lib.cue(Cue {
-        finish: fin,
-        delay: 1.0,
-        sound: Sfx::Veil,
-        at: centre,
-        volume: 0.5,
-    });
+    lib.cue(Cue::new(fin, Sfx::Veil, centre, 0.5).after(1.0));
 }
 
 /// The globe's lines of latitude and longitude on a ball of radius `r` about the
@@ -1356,13 +1350,7 @@ fn voyage(lib: &mut Library, f: &RoomFrame, at: Vec3, heading: Vec3) -> u32 {
     let about = shift(Vec3::ZERO, Quat::from_rotation_arc(bow, course));
     lib.awaiting(comes_about, Awaits::new(fin, about).after(2.0).over(4.0));
     // The wind filling its sails as it sets off.
-    lib.cue(Cue {
-        finish: fin,
-        delay: 6.0,
-        sound: Sfx::Whoosh,
-        at,
-        volume: 0.6,
-    });
+    lib.cue(Cue::new(fin, Sfx::Whoosh, at, 0.6).after(6.0));
     comes_about
 }
 

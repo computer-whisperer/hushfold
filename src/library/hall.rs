@@ -2109,13 +2109,7 @@ impl Library {
         let fin = Finish::Room(0);
         let gold = [1.0, 0.72, 0.32, 0.75];
         let centre = m.at(Vec3::new(rose.x, rose.y, 0.0645));
-        self.cue(Cue {
-            finish: fin,
-            delay: WING_WAKES,
-            sound: Sfx::Chime,
-            at: centre,
-            volume: 0.8,
-        });
+        self.cue(Cue::new(fin, Sfx::Chime, centre, 0.8).after(WING_WAKES));
         self.sparks(Sparks {
             delay: WING_WAKES,
             ..Sparks::burst(fin, centre + m.n * 0.1)
@@ -2234,13 +2228,7 @@ impl Library {
         let fin = Finish::Room(1);
         let r = 0.96;
         let centre = m.at(Vec3::new(0.0, top, 0.045));
-        self.cue(Cue {
-            finish: fin,
-            delay: WING_WAKES,
-            sound: Sfx::Chime,
-            at: centre,
-            volume: 0.8,
-        });
+        self.cue(Cue::new(fin, Sfx::Chime, centre, 0.8).after(WING_WAKES));
         self.sparks(Sparks {
             delay: WING_WAKES + 2.2,
             rgba: [0.8, 0.9, 1.3, 2.2],
@@ -2322,13 +2310,7 @@ impl Library {
     fn hall_finale(&mut self) {
         let fin = Finish::Library;
         let ch = CHANDELIER;
-        self.cue(Cue {
-            finish: fin,
-            delay: FINALE,
-            sound: Sfx::Veil,
-            at: ch,
-            volume: 0.8,
-        });
+        self.cue(Cue::new(fin, Sfx::Veil, ch, 0.8).after(FINALE));
         let star = self.shape({
             let flat = Mesh::prism(&star_outline(&[0.15, 0.075].repeat(4), 0.027), 0.014);
             let mut star = flat.clone();

@@ -242,6 +242,21 @@ fn play(ctx: &egui::Context, g: &Game, hud: &Hud, aspect: f32) {
     let eye = g.player.eye();
     let p = hud.prompts;
     let seek = p.name(Act::Seek);
+    // Sitting, or at an eyepiece, nothing is drawn over the view but how to get up
+    // and what the library has to say.
+    if let Some(v) = g.player.view {
+        let a = v.eased();
+        let up = if v.seat { "stand up" } else { "step back" };
+        let galley = painter.layout_no_wrap(
+            format!("{} {up}", p.name(Act::Walk)),
+            serif(14.0),
+            DIM.gamma_multiply(0.8 * a),
+        );
+        let at = Pos2::new(screen.x * 0.5, screen.y - 40.0) - galley.size() * 0.5;
+        painter.galley(at, galley, DIM);
+        notices(ctx, g, p, screen);
+        return;
+    }
 
     // ---- Signposts: the signs of the categories (and departments) you carry, from
     // anywhere on your floor (dimmed when hidden). Signs are otherwise lettered in the
@@ -533,6 +548,12 @@ fn play(ctx: &egui::Context, g: &Game, hud: &Hud, aspect: f32) {
             };
             tip = Some((t, INK));
         }
+        Aim::Touch(i) => {
+            painter.circle_stroke(c, 7.0, Stroke::new(1.5_f32, INK));
+            let t = &g.lib.touchables[i as usize];
+            let verb = t.verb_after(g.touches(i).count);
+            tip = Some((format!("{} · {} {verb}", t.name, p.name(Act::Take)), INK));
+        }
         Aim::None => {
             painter.circle_filled(c, 2.0, INK.gamma_multiply(0.7));
         }
@@ -790,7 +811,13 @@ fn play(ctx: &egui::Context, g: &Game, hud: &Hud, aspect: f32) {
             ui.label(RichText::new(keys).font(serif(12.0)).color(DIM.gamma_multiply(0.8)));
         });
 
-    // ---- Toasts and hints.
+    notices(ctx, g, p, screen);
+}
+
+/// The toasts at the top, and the hint under the crosshair.
+fn notices(ctx: &egui::Context, g: &Game, p: Prompts, screen: Vec2) {
+    let painter = ctx.layer_painter(egui::LayerId::background());
+    let c = Pos2::new(screen.x * 0.5, screen.y * 0.5);
     egui::Area::new("toasts".into())
         .anchor(Align2::CENTER_TOP, [0.0, 24.0])
         .interactable(false)

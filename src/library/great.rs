@@ -1692,13 +1692,7 @@ impl Library {
                 ..Sparks::burst(fin, at(0.0, -0.7, 0.4))
             });
         }
-        self.cue(Cue {
-            finish: fin,
-            delay: 0.3,
-            sound: Sfx::Chime,
-            at: Vec3::new(0.0, y - 2.0, 0.0),
-            volume: 0.8,
-        });
+        self.cue(Cue::new(fin, Sfx::Chime, Vec3::new(0.0, y - 2.0, 0.0), 0.8).after(0.3));
     }
 
     /// A lamp hung from a gilt rosette on a wall facing +z, made about the rosette's
@@ -1787,13 +1781,7 @@ impl Library {
             delay: FINALE,
             ..Sparks::burst(fin, Vec3::Y * 1.2)
         });
-        self.cue(Cue {
-            finish: fin,
-            delay: FINALE,
-            sound: Sfx::Veil,
-            at: Vec3::Y * 3.0,
-            volume: 1.0,
-        });
+        self.cue(Cue::new(fin, Sfx::Veil, Vec3::Y * 3.0, 1.0).after(FINALE));
         self.rising_lanterns();
         self.glory();
         self.sparks(Sparks {
@@ -1942,13 +1930,7 @@ impl Library {
             Awaits::new(fin, Change::Kindles { dim: 0.0 }).after(begin).over(4.0),
         );
         self.light_riding(warm, c - Vec3::Y * 1.2, 14.0, [1.0, 0.8, 0.55], 1.0, LightKind::Static);
-        self.cue(Cue {
-            finish: fin,
-            delay: begin,
-            sound: Sfx::Fanfare,
-            at: c - Vec3::Y * 2.0,
-            volume: 0.9,
-        });
+        self.cue(Cue::new(fin, Sfx::Fanfare, c - Vec3::Y * 2.0, 0.9).after(begin));
         self.sparks(Sparks {
             spread: Vec3::new(3.5, 0.2, 3.5),
             vel: Vec3::Y * -0.3,

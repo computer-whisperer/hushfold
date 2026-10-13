@@ -178,7 +178,7 @@ impl Game {
     pub(super) fn draught(&self) -> Option<Vec2> {
         let (m, rest) = self.lib.vane?;
         let since = |f| self.finished_since(f);
-        let arrow = motion::pose_of(&self.lib.movers, m, self.clock, &since).turn * rest;
+        let arrow = motion::pose_of(&self.lib.movers, m, &motion::Now::at(self.clock, &since)).turn * rest;
         let from = Vec2::new(arrow.x, arrow.z).normalize_or_zero();
         let t = self.time;
         let gust = 1.0 + GUSTS * (0.6 * libm::sinf(t * 0.73) + 0.4 * libm::sinf(t * 1.9 + 1.3));

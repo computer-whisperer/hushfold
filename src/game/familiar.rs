@@ -533,15 +533,33 @@ impl Game {
     /// Familiar `i` has had nothing to do for a while: it folds up at its post and
     /// unfolds on the shoulder, riding until it is posted again.
     fn fold_home(&mut self, i: usize) {
+        self.fold_to_shoulder(i);
+        let msg = format!(
+            "A {} found nothing to do and came back to you ([post] posts it).",
+            self.familiars[i].role.name()
+        );
+        self.hint = Some((msg, 3.0));
+    }
+
+    /// Familiar `i` folds up where it is (in a burst of its light) and unfolds on the
+    /// shoulder, setting down what it carries.
+    fn fold_to_shoulder(&mut self, i: usize) {
         let (role, at) = (self.familiars[i].role, self.familiars[i].pos);
         self.burst(at, 14, role.light(), 0.8);
         self.recall(i);
         self.familiars[i].pos = self.player.eye() + self.player.right() * 0.5;
-        let msg = format!(
-            "A {} found nothing to do and came back to you ([post] posts it).",
-            role.name()
-        );
-        self.hint = Some((msg, 3.0));
+    }
+
+    /// Every familiar at its post comes home to the shoulder at once (a recall
+    /// bell): how many came.
+    pub(super) fn recall_all(&mut self) -> usize {
+        let posted: Vec<usize> = (0..self.familiars.len())
+            .filter(|&i| self.familiars[i].post.is_some())
+            .collect();
+        for &i in &posted {
+            self.fold_to_shoulder(i);
+        }
+        posted.len()
     }
 
     /// The floor where the crosshair points, within reach, as a free spot a familiar

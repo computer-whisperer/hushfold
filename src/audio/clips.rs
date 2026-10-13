@@ -95,6 +95,18 @@ impl Banks {
                     Sfx::Hop => (0..6).map(|_| hop(&mut rng)).collect(),
                     Sfx::Alight => (0..6).map(|_| alight(&mut rng)).collect(),
                     Sfx::Wade => (0..12).map(|_| wade(&mut rng)).collect(),
+                    Sfx::Roll => (0..4).map(|_| roll(&mut rng)).collect(),
+                    Sfx::Whirr => (0..3).map(|_| whirr(&mut rng)).collect(),
+                    Sfx::Pluck => (0..PLUCKS).map(pluck).collect(),
+                    Sfx::Bell => (0..BELLS).map(handbell).collect(),
+                    Sfx::Knock => (0..6).map(|_| knock(&mut rng)).collect(),
+                    Sfx::Creak => (0..6).map(|_| creak(&mut rng)).collect(),
+                    Sfx::Page => (0..6).map(|_| page(&mut rng)).collect(),
+                    Sfx::Click => (0..4).map(|_| click(&mut rng)).collect(),
+                    Sfx::Puff => (0..4).map(|_| puff(&mut rng)).collect(),
+                    Sfx::Stoke => (0..3).map(|_| stoke(&mut rng)).collect(),
+                    Sfx::Hoot => (0..3).map(|_| hoot(&mut rng)).collect(),
+                    Sfx::Purr => (0..2).map(|_| purr(&mut rng)).collect(),
                 };
                 bank.into_iter().map(Clip::from).collect()
             })
@@ -698,6 +710,168 @@ fn wade(rng: &mut StdRng) -> Vec<f32> {
         mode(&mut out, at, rng.gen_range(120.0..170.0), 0.22, 0.02);
     }
     lowpass2(&mut out, 4000.0);
+    finish(out, 1.0)
+}
+
+// ---------------------------------------------------------------- touches
+
+/// How many steps of the scale a harp string and a bell have: two octaves up from
+/// the D below middle C, and from the D above it.
+pub const PLUCKS: usize = 11;
+pub const BELLS: usize = 11;
+
+/// A ladder rolling on brass wheels along the floor, its hooks running on the rail,
+/// and coming to rest with a soft knock.
+fn roll(rng: &mut StdRng) -> Vec<f32> {
+    let len = rng.gen_range(2.0..2.4);
+    let mut out = vec![0.0; secs(len + 0.4)];
+    // Rolling: low noise, swelling and dying as it gathers way and slows, the wheels'
+    // turn in it.
+    let turn = rng.gen_range(5.0..7.0);
+    burst(&mut out, rng, 0, len, (60.0, 420.0), 0.9, |t| {
+        let u = t / len;
+        let speed = (PI * u).sin();
+        speed * (0.75 + 0.25 * (TAU * turn * speed * t).sin())
+    });
+    // The hooks on the rail: a thin, high hiss.
+    burst(&mut out, rng, 0, len, (2500.0, 5500.0), 0.08, |t| {
+        (PI * t / len).sin().powi(2)
+    });
+    let stop = secs(len - 0.05);
+    mode(&mut out, stop, rng.gen_range(150.0..190.0), 0.35, 0.04);
+    mode(&mut out, stop, rng.gen_range(900.0..1100.0), 0.08, 0.05);
+    lowpass2(&mut out, 5000.0);
+    finish(out, 1.0)
+}
+
+/// A globe or an orrery spun: its bearings whirring, high at first and sinking as
+/// it slows.
+fn whirr(rng: &mut StdRng) -> Vec<f32> {
+    let len = rng.gen_range(2.6..3.2);
+    let n = secs(len);
+    let mut g = Noise::new(rng.next_u32());
+    let mut bp = Svf::new(900.0, 3.0);
+    let f0 = rng.gen_range(900.0..1100.0);
+    let mut ph = 0.0f32;
+    let out: Vec<f32> = (0..n)
+        .map(|i| {
+            let u = i as f32 / n as f32;
+            let speed = (1.0 - u) * (1.0 - u);
+            bp.set(200.0 + f0 * speed, 3.0);
+            ph += (8.0 + 30.0 * speed) / SRF;
+            let rumble = 0.7 + 0.3 * (TAU * ph).sin();
+            bp.band(g.white()) * speed.sqrt() * rumble * (u / 0.02).min(1.0)
+        })
+        .collect();
+    finish(out, 1.0)
+}
+
+/// A harp string plucked, `step` up the scale.
+fn pluck(step: usize) -> Vec<f32> {
+    let mut out = vec![0.0; secs(3.0)];
+    harp(&mut out, 0, penta(3, step as i32), 1.0, 1.3);
+    finish(out, 1.0)
+}
+
+/// A small handbell or a hanging chime struck, `step` up the scale.
+fn handbell(step: usize) -> Vec<f32> {
+    let mut out = vec![0.0; secs(4.0)];
+    bell(&mut out, 0, penta(5, step as i32), 1.0, 1.6);
+    finish(out, 1.0)
+}
+
+/// A knuckle on wood.
+fn knock(rng: &mut StdRng) -> Vec<f32> {
+    let mut out = vec![0.0; secs(0.3)];
+    let f = rng.gen_range(180.0..240.0);
+    burst(&mut out, rng, 0, 0.01, (300.0, 3000.0), 0.4, |t| ar(t, 0.0003, 0.002));
+    mode(&mut out, 0, f, 0.8, 0.035);
+    mode(&mut out, 0, f * 2.4, 0.3, 0.02);
+    mode(&mut out, 0, rng.gen_range(600.0..800.0), 0.2, 0.012);
+    lowpass2(&mut out, 3500.0);
+    finish(out, 1.0)
+}
+
+/// A brass switch or catch: a crisp click and a short ring.
+fn click(rng: &mut StdRng) -> Vec<f32> {
+    let mut out = vec![0.0; secs(0.25)];
+    burst(&mut out, rng, 0, 0.006, (2000.0, 9000.0), 0.6, |t| {
+        ar(t, 0.0002, 0.0012)
+    });
+    let f = rng.gen_range(2600.0..3400.0);
+    mode(&mut out, 0, f, 0.35, 0.03);
+    mode(&mut out, 0, f * 1.53, 0.15, 0.02);
+    let back = secs(rng.gen_range(0.03..0.05));
+    burst(&mut out, rng, back, 0.005, (2000.0, 7000.0), 0.25, |t| {
+        ar(t, 0.0002, 0.001)
+    });
+    finish(out, 1.0)
+}
+
+/// A soft breath of air.
+fn puff(rng: &mut StdRng) -> Vec<f32> {
+    let len = rng.gen_range(0.25..0.35);
+    let mut out = vec![0.0; secs(len + 0.1)];
+    burst(&mut out, rng, 0, len, (150.0, 1400.0), 0.8, |t| ar(t, 0.02, len * 0.3));
+    burst(&mut out, rng, 0, len * 0.6, (1800.0, 4000.0), 0.08, |t| {
+        ar(t, 0.01, 0.05)
+    });
+    finish(out, 1.0)
+}
+
+/// A fire stirred: a low draw of air as it takes, and a run of crackles and pops.
+fn stoke(rng: &mut StdRng) -> Vec<f32> {
+    let mut out = vec![0.0; secs(2.0)];
+    burst(&mut out, rng, 0, 1.2, (40.0, 300.0), 0.9, |t| ar(t, 0.15, 0.35));
+    crinkles(&mut out, rng, secs(0.05), 1.6, 45.0, 0.5, (1200.0, 5500.0));
+    for _ in 0..rng.gen_range(2..=4) {
+        let at = secs(rng.gen_range(0.1..1.4));
+        burst(&mut out, rng, at, 0.03, (600.0, 5000.0), 0.6, |t| ar(t, 0.0003, 0.004));
+        mode(&mut out, at, rng.gen_range(110.0..160.0), 0.25, 0.03);
+    }
+    finish(out, 1.0)
+}
+
+/// An owl in the room: two soft hoots, nearer and fuller than the one outside.
+fn hoot(rng: &mut StdRng) -> Vec<f32> {
+    let mut out = vec![0.0; secs(1.4)];
+    let base = rng.gen_range(330.0..370.0);
+    let mut g = Noise::new(rng.next_u32());
+    for (at, len, f) in [(0.0, 0.28, base), (0.42, 0.5, base * 0.9)] {
+        let s = secs(at);
+        let mut bp = Svf::new(f, 5.0);
+        let mut ph = 0.0f32;
+        for i in 0..secs(len) {
+            let t = i as f32 / SRF;
+            let e = (PI * t / len).sin().powf(1.2);
+            ph += f * (1.0 + 0.05 * (PI * t / len).sin()) / SRF;
+            out[s + i] += ((TAU * ph).sin() + 0.3 * (TAU * ph * 2.0).sin() + bp.band(g.white()) * 0.4) * e;
+        }
+    }
+    lowpass2(&mut out, 2400.0);
+    finish(out, 1.0)
+}
+
+/// A cat purring: a low rattle, breathing in and out.
+fn purr(rng: &mut StdRng) -> Vec<f32> {
+    let len = rng.gen_range(2.4..2.8);
+    let n = secs(len);
+    let rate = rng.gen_range(24.0..28.0);
+    let mut g = Noise::new(rng.next_u32());
+    let mut body = Svf::new(rng.gen_range(180.0..220.0), 2.0);
+    let mut ph = 0.0f32;
+    let breaths = 2.0;
+    let out: Vec<f32> = (0..n)
+        .map(|i| {
+            let t = i as f32 / SRF;
+            let u = t / len;
+            // In and out: a little higher and louder breathing in.
+            let breath = (PI * (u * breaths).fract()).sin();
+            ph += rate * (1.0 + 0.08 * breath) / SRF;
+            let pulse = (0.5 + 0.5 * (TAU * ph).cos()).powi(6);
+            body.band(g.white() * pulse) * (0.35 + 0.65 * breath) * (PI * u).sin().powf(0.3)
+        })
+        .collect();
     finish(out, 1.0)
 }
 

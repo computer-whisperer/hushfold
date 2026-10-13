@@ -10,6 +10,9 @@ mod hall;
 mod kit;
 pub mod motion;
 mod rooms;
+// TEMP (round 14): the kit is used by the rooms as their agents fill them in.
+#[allow(dead_code)]
+pub mod touch;
 mod upstairs;
 
 #[cfg(test)]
@@ -20,7 +23,7 @@ use crate::gfx::mesh::{self, Mesh, Shape, circle};
 use crate::gfx::{Inst, kind};
 use crate::text::{self, Glyph, Lettering, Style};
 use crate::world::{Gate, Level, NOSING, SLAB, Slab, Stairs, Stops, World, ray_box};
-pub use celebrate::{Awaits, Change, Cue, Finish, Sparks};
+pub use celebrate::{Awaits, Change, Cue, Finish, Pitch, Sparks, When};
 use glam::{Mat3, Quat, Vec2, Vec3};
 use motion::{Motion, Mover};
 use rand::prelude::*;
@@ -341,6 +344,8 @@ pub struct Library {
     /// Sparks and sounds waiting for a part of the library to be finished (`celebrate`).
     pub sparks: Vec<celebrate::Sparks>,
     pub cues: Vec<celebrate::Cue>,
+    /// Things to touch (`touch`).
+    pub touchables: Vec<touch::Touchable>,
 }
 
 impl Library {
@@ -382,6 +387,7 @@ impl Library {
             vane: None,
             sparks: Vec::new(),
             cues: Vec::new(),
+            touchables: Vec::new(),
         };
         match layout {
             Layout::Hall => hall::build(&mut lib, &mut rng),

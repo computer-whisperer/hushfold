@@ -6,11 +6,14 @@
 //! are at rest (`Library::moving`), as fixed pieces are; it can ride another mover (a
 //! moon on a planet's arm), and a light can ride it. A mover can wait for a part of
 //! the library to be finished (`celebrate::Awaits`): hidden until then, or still, or
-//! dark. Each frame the game poses every mover from the clock and what is finished
-//! (`pose`) and draws the parts of those in view.
+//! dark. It can answer touches (`touch::Reacts`) and heed the eye near it
+//! (`touch::Heeds`). Each frame the game poses every mover from the clock, what is
+//! finished, what has been touched and where the eye is (`pose`), and draws the parts
+//! of those in view.
 
 use super::Library;
 use super::celebrate::{Awaits, Change, Finish};
+use super::touch::{Heeds, Reacts, Touches};
 use crate::gfx::{Inst, kind};
 use glam::{Quat, Vec3};
 use std::f64::consts::TAU;
@@ -86,7 +89,8 @@ impl Motion {
 
 /// A moving thing: its pivot and motion, where it starts in its cycle (seconds), the
 /// mover it rides (an earlier one), its parts in `Library::moving_insts`, how far
-/// they reach from the pivot (for culling), and what it waits for, if anything.
+/// they reach from the pivot (for culling), and what it waits for, answers and
+/// heeds, if anything.
 #[derive(Clone, Debug)]
 pub struct Mover {
     pub pivot: Vec3,
@@ -96,40 +100,69 @@ pub struct Mover {
     pub parts: Range<u32>,
     pub reach: f32,
     pub awaits: Option<Awaits>,
+    pub reacts: Option<Reacts>,
+    pub heeds: Option<Heeds>,
 }
 
 /// How long ago each part of the library was finished (seconds; `None`: not yet).
 pub type Since<'a> = &'a dyn Fn(Finish) -> Option<f64>;
 
+/// What movers are posed from: the time (seconds on the game's clock), how long ago
+/// each part was finished, how each touchable has been touched (by index) and where
+/// the eye is.
+pub struct Now<'a> {
+    pub t: f64,
+    pub since: Since<'a>,
+    pub touches: &'a [Touches],
+    pub eye: Vec3,
+}
+
+impl<'a> Now<'a> {
+    /// At `t`, nothing touched and no one near.
+    pub fn at(t: f64, since: Since<'a>) -> Now<'a> {
+        Now {
+            t,
+            since,
+            touches: &[],
+            eye: Vec3::splat(1.0e6),
+        }
+    }
+}
+
 impl Mover {
-    /// Its own pose at time `t`, not counting what it rides.
-    fn own_pose(&self, t: f64, since: Since) -> Pose {
-        let Some(a) = self.awaits else {
-            return Pose::about(self.pivot, self.motion.at(t + self.phase as f64));
-        };
-        let s = since(a.finish);
-        let (turn, offset) = if a.still {
-            self.motion.at(a.motion_time(s))
-        } else {
-            self.motion.at(t + self.phase as f64)
-        };
+    /// Its own pose `now`, not counting what it rides: its own motion, then what
+    /// touches do to it, then how it heeds the eye, then what it waits for, each about
+    /// its pivot.
+    fn own_pose(&self, now: &Now) -> Pose {
+        let t = now.t;
+        let s = self.awaits.and_then(|a| (now.since)(a.finish));
+        let mut pose = Pose::about(
+            self.pivot,
+            match self.awaits {
+                Some(a) if a.still => self.motion.at(a.motion_time(s)),
+                _ => self.motion.at(t + self.phase as f64),
+            },
+        );
+        if let Some(r) = self.reacts {
+            let h = now.touches.get(r.to as usize).copied().unwrap_or_default();
+            let k = r.kick.at(&h, t - r.delay as f64);
+            pose = Pose::change(self.pivot, k.turn, k.scale, k.by, k.glow).after(&pose);
+        }
+        if let Some(h) = self.heeds {
+            let (turn, glow) = h.at(self.pivot, now.eye);
+            pose = Pose::change(self.pivot, turn, 1.0, Vec3::ZERO, glow).after(&pose);
+        }
+        let Some(a) = self.awaits else { return pose };
         let k = a.progress(s);
         let begun = s.is_some_and(|s| s >= a.delay as f64);
-        // The change, about the pivot, after its own motion.
-        let (change, scale, by, glow) = match a.change {
+        let (turn, scale, by, glow) = match a.change {
             Change::Arrives { .. } if !begun => (Quat::IDENTITY, 0.0, Vec3::ZERO, 1.0),
             Change::Arrives { from, grow } => (Quat::IDENTITY, grow + (1.0 - grow) * k, from * (1.0 - k), 1.0),
             Change::Shifts { by, turn, scale } => (Quat::IDENTITY.slerp(turn, k), 1.0 + (scale - 1.0) * k, by * k, 1.0),
             Change::Kindles { dim } => (Quat::IDENTITY, 1.0, Vec3::ZERO, dim + (1.0 - dim) * k),
             Change::Stays => (Quat::IDENTITY, 1.0, Vec3::ZERO, 1.0),
         };
-        let whole = change * turn;
-        Pose {
-            turn: whole,
-            scale,
-            shift: self.pivot + by + change * (offset * scale) - whole * (self.pivot * scale),
-            glow,
-        }
+        Pose::change(self.pivot, turn, scale, by, glow).after(&pose)
     }
 }
 
@@ -145,6 +178,17 @@ pub struct Pose {
 }
 
 impl Pose {
+    /// Turned by `turn` and scaled by `scale` about `pivot`, then moved `by`, glowing
+    /// `glow` times as bright.
+    fn change(pivot: Vec3, turn: Quat, scale: f32, by: Vec3, glow: f32) -> Pose {
+        Pose {
+            turn,
+            shift: pivot + by - turn * (pivot * scale),
+            scale,
+            glow,
+        }
+    }
+
     /// Turned and moved by `(turn, offset)` about `pivot`.
     pub fn about(pivot: Vec3, (turn, offset): (Quat, Vec3)) -> Pose {
         Pose {
@@ -192,22 +236,22 @@ impl Pose {
     }
 }
 
-/// Mover `m`'s pose at time `t`, with those it rides (one mover's, without posing the
+/// Mover `m`'s pose `now`, with those it rides (one mover's, without posing the
 /// rest).
-pub fn pose_of(movers: &[Mover], m: u32, t: f64, since: Since) -> Pose {
+pub fn pose_of(movers: &[Mover], m: u32, now: &Now) -> Pose {
     let mv = &movers[m as usize];
-    let own = mv.own_pose(t, since);
+    let own = mv.own_pose(now);
     match mv.rides {
-        Some(r) => pose_of(movers, r, t, since).after(&own),
+        Some(r) => pose_of(movers, r, now).after(&own),
         None => own,
     }
 }
 
-/// Every mover's pose at time `t` (seconds), into `out`.
-pub fn pose(movers: &[Mover], t: f64, since: Since, out: &mut Vec<Pose>) {
+/// Every mover's pose `now`, into `out`.
+pub fn pose(movers: &[Mover], now: &Now, out: &mut Vec<Pose>) {
     out.clear();
     for m in movers {
-        let own = m.own_pose(t, since);
+        let own = m.own_pose(now);
         let posed = match m.rides {
             Some(r) => out[r as usize].after(&own),
             None => own,
@@ -232,6 +276,8 @@ impl Library {
             parts: at..at,
             reach: 0.0,
             awaits: None,
+            reacts: None,
+            heeds: None,
         });
         self.movers.len() as u32 - 1
     }
@@ -264,6 +310,8 @@ mod tests {
             parts: 0..0,
             reach: 1.0,
             awaits: None,
+            reacts: None,
+            heeds: None,
         }
     }
 
@@ -290,7 +338,7 @@ mod tests {
             },
         ] {
             let mut out = Vec::new();
-            pose(&[mover(motion, None)], 0.0, &|_| None, &mut out);
+            pose(&[mover(motion, None)], &Now::at(0.0, &|_| None), &mut out);
             let p = out[0].point(Vec3::new(3.0, 1.0, 0.0));
             assert!(p.abs_diff_eq(Vec3::new(3.0, 1.0, 0.0), 1e-4), "{motion:?}: {p}");
         }
@@ -305,7 +353,7 @@ mod tests {
         let mut riders = vec![mover(spin, None), mover(spin, Some(0))];
         riders[1].pivot = Vec3::new(3.0, 2.0, 3.0);
         let mut out = Vec::new();
-        pose(&riders, 2.5, &|_| None, &mut out);
+        pose(&riders, &Now::at(2.5, &|_| None), &mut out);
         // A quarter turn: the rider's pivot has gone round the first's.
         assert!(out[0].point(riders[0].pivot).abs_diff_eq(riders[0].pivot, 1e-5));
         let moved = out[1].point(riders[1].pivot);
@@ -327,7 +375,11 @@ mod tests {
             let mut m = mover(motion, None);
             m.awaits = Some(a);
             let mut out = Vec::new();
-            pose(&[m], 7.0, &move |f| (f == room).then_some(since).flatten(), &mut out);
+            pose(
+                &[m],
+                &Now::at(7.0, &move |f| (f == room).then_some(since).flatten()),
+                &mut out,
+            );
             out[0]
         };
         let p = Vec3::new(2.0, 2.0, 3.0);
@@ -379,7 +431,7 @@ mod tests {
             },
         ));
         let mut out = Vec::new();
-        pose(&movers, 0.0, &|_| Some(1.25), &mut out);
+        pose(&movers, &Now::at(0.0, &|_| Some(1.25)), &mut out);
         let pivot = movers[0].pivot;
         assert!((out[1].scale - 0.5).abs() < 1e-5);
         assert!(out[1].point(p).abs_diff_eq(pivot + (p - pivot) * 0.5, 1e-5));
@@ -398,7 +450,7 @@ mod tests {
         let part = Inst::new(Vec3::new(1.0, 0.5, 3.0), Quat::IDENTITY, Vec3::ONE, 0, [1.0; 4], 0);
         let mut out = Vec::new();
         for t in [0.3, 0.7, 1.9] {
-            pose(&movers, t, &|_| None, &mut out);
+            pose(&movers, &Now::at(t, &|_| None), &mut out);
             let posed = out[1].inst(&part);
             let rest = Vec3::from(posed.pos) - Vec3::from(posed.moved);
             assert!(

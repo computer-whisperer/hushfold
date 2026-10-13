@@ -1001,13 +1001,7 @@ fn hatch(lib: &mut Library, frame: &RoomFrame, hung: u32, eyes: [Vec3; 2]) {
         ..Sparks::motes(fin, foot + up * 0.35, Vec3::splat(0.35))
     });
     for (delay, sound, volume) in [(HATCH, Sfx::Chime, 0.5), (HATCH + 2.8, Sfx::Unfold, 0.6)] {
-        lib.cue(Cue {
-            finish: fin,
-            delay,
-            sound,
-            at: heart,
-            volume,
-        });
+        lib.cue(Cue::new(fin, sound, heart, volume).after(delay));
     }
 }
 

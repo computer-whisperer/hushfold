@@ -668,13 +668,7 @@ fn cloud_jar(lib: &mut Library, frame: &RoomFrame, a: f32, o: f32) {
         size: Vec3::splat(0.015),
         ..Sparks::burst(fin, mouth)
     });
-    lib.cue(Cue {
-        finish: fin,
-        delay: 0.8,
-        sound: Sfx::Veil,
-        at: mouth,
-        volume: 0.5,
-    });
+    lib.cue(Cue::new(fin, Sfx::Veil, mouth, 0.5).after(0.8));
     let jar = Mesh::lathe(
         &[
             (r - 0.02, 0.0),
@@ -1321,7 +1315,7 @@ fn ceiling(lib: &mut Library, frame: &RoomFrame) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::library::motion::{Since, pose_of};
+    use crate::library::motion::{Now, Since, pose_of};
 
     /// The pennants fly away from where the vane points, whichever way the wind has gone
     /// round: downwind, as the draught blows.
@@ -1342,11 +1336,11 @@ mod tests {
         let since: Since = &|_| Some(1.0e5);
         let level = |v: Vec3| Vec2::new(v.x, v.z).normalize();
         for t in [0.0, 37.0, 400.0, 2500.0, 9000.0] {
-            let downwind = -level(pose_of(&lib.movers, vane, t, since).turn * arrow);
+            let downwind = -level(pose_of(&lib.movers, vane, &Now::at(t, since)).turn * arrow);
             for &p in &pennants {
                 let part = &lib.moving_insts[lib.movers[p as usize].parts.start as usize];
                 let fly = Quat::from_array(part.rot) * Vec3::X;
-                let flies = level(pose_of(&lib.movers, p, t, since).turn * fly);
+                let flies = level(pose_of(&lib.movers, p, &Now::at(t, since)).turn * fly);
                 assert!(flies.dot(downwind) > 0.95, "t {t}: flies {flies}, downwind {downwind}");
             }
         }

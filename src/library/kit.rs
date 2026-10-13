@@ -3,7 +3,10 @@
 //! decides where things go.
 
 use super::*;
+use crate::audio::Sfx;
+use motion::Mover;
 use std::ops::Range;
+use touch::{Does, Kick, Reacts, Touchable};
 
 /// A railing's height, and the thickness of the guard standing for it.
 const RAIL_H: f32 = 1.05;
@@ -53,6 +56,11 @@ const LADDER_ONE_IN: u32 = 12;
 const LADDER_HALF: f32 = 0.23;
 const LADDER_FOOT: f32 = 0.5;
 const LADDER_WOOD: [f32; 3] = [0.22, 0.12, 0.055];
+/// What a ladder is called, and the seconds a push takes to roll it along its run.
+pub(super) const LADDER: &str = "A library ladder";
+const LADDER_ROLL: f32 = 2.2;
+/// How high a seated eye is over the floor.
+const SEATED_EYE: f32 = 1.17;
 
 impl Library {
     /// A turned piece: (radius, height) points up its outside (`Mesh::lathe`).
@@ -275,6 +283,19 @@ impl Library {
                     ch + Vec3::new(0.26, 1.05, 0.26),
                     Stops::RAIL,
                 );
+                // Sat in, the eye a little back over the seat, looking at the table.
+                let sit = Does::Sit {
+                    eye: ch + Vec3::new(0.0, SEATED_EYE, sz * 0.08),
+                    facing: Vec3::Z * -sz,
+                };
+                let seat = Touchable::new(
+                    "A reading chair",
+                    "sit",
+                    ch + Vec3::new(0.0, 0.55, sz * 0.05),
+                    Vec3::new(0.5, 1.0, 0.5),
+                );
+                let t = self.touchable(seat.does(sit));
+                self.cue(Cue::new(When::Touched(t), Sfx::Creak, ch + Vec3::Y * 0.5, 0.4));
             }
         }
         // A turned brass candlestick (a domed foot, a knopped stem, a drip pan and a
@@ -302,7 +323,8 @@ impl Library {
         ]);
         let stick = self.shape(Mesh::lathe(&stick, 16));
         self.decor(stick.at(candle, Quat::IDENTITY, kind::METAL, rgba(BRASS, 1.0)));
-        self.candle(candle + Vec3::Y * 0.14, 0.13, 0.034);
+        self.candle_wax(candle + Vec3::Y * 0.14, 0.13, 0.034);
+        let flame = self.candle_flame(candle + Vec3::Y * 0.14, 0.13, 0.034);
         let chimney = Mesh::lathe(
             &[
                 (0.036, 0.0),
@@ -323,12 +345,58 @@ impl Library {
             [0.9, 0.95, 1.0, 0.1],
         );
         self.translucent(glass);
-        self.light(candle + Vec3::Y * 0.35, 4.5, [1.0, 0.6, 0.28], 0.7, LightKind::Flicker);
+        // Put out and lit again by a touch, a wisp of smoke going up the chimney.
+        let m = self.mover(Vec3::from(flame.pos), Motion::Still, 0.0, None);
+        self.moving(m, flame);
+        self.light_riding(
+            m,
+            candle + Vec3::Y * 0.35,
+            4.5,
+            [1.0, 0.6, 0.28],
+            0.7,
+            LightKind::Flicker,
+        );
+        let t = Touchable::new(
+            "A candle",
+            "put it out",
+            candle + Vec3::Y * 0.2,
+            Vec3::new(0.14, 0.4, 0.14),
+        );
+        let t = self.touchable(t.toggles("light it"));
+        let out = Kick::Flips {
+            by: Vec3::ZERO,
+            turn: Quat::IDENTITY,
+            scale: 0.0,
+            glow: 0.0,
+            secs: 0.35,
+        };
+        self.reacting(m, Reacts::new(t, out));
+        self.cue(Cue::new(When::Touched(t), Sfx::Puff, Vec3::from(flame.pos), 0.4));
+        self.sparks(Sparks {
+            kind: kind::MIST,
+            rgba: [0.7, 0.7, 0.72, 0.35],
+            size: Vec3::splat(0.03),
+            lift: 0.2,
+            vel: Vec3::Y * 0.25,
+            jitter: Vec3::new(0.03, 0.05, 0.03),
+            spread: Vec3::splat(0.01),
+            rate: 14.0,
+            life: 1.6,
+            lasts: Some(0.6),
+            ..Sparks::burst(When::Touched(t), Vec3::from(flame.pos) + Vec3::Y * 0.03)
+        });
     }
 
     /// A lit candle standing on `foot`, `h` tall and `d` across: wax glowing a little,
     /// its top cupped round the wick, and its flame over it.
     fn candle(&mut self, foot: Vec3, h: f32, d: f32) {
+        self.candle_wax(foot, h, d);
+        let flame = self.candle_flame(foot, h, d);
+        self.translucent(flame);
+    }
+
+    /// A candle's wax (see `candle`).
+    fn candle_wax(&mut self, foot: Vec3, h: f32, d: f32) {
         let r = d * 0.5;
         let wax = Mesh::lathe(
             &[(0.0, 0.0), (r, 0.0), (r, h - 0.008), (r * 0.8, h), (0.0, h - 0.004)],
@@ -336,15 +404,18 @@ impl Library {
         );
         let wax = self.shape(wax);
         self.decor(wax.at(foot, Quat::IDENTITY, kind::PAPER, [1.0, 0.72, 0.42, 0.18]));
-        let flame = Inst::new(
+    }
+
+    /// A candle's flame (see `candle`), to lay down.
+    fn candle_flame(&self, foot: Vec3, h: f32, d: f32) -> Inst {
+        Inst::new(
             foot + Vec3::Y * (h + d * 0.95),
             Quat::IDENTITY,
             Vec3::new(d * 0.75, d * 2.0, d * 0.75),
             kind::FIRE,
             [1.0, 0.55, 0.18, 10.0],
             0,
-        );
-        self.translucent(flame);
+        )
     }
 
     /// A two-tier brass chandelier at `ch` hung from `top_y`: a hoop of candles, a
@@ -626,8 +697,8 @@ impl Library {
 
     /// A case face's ladder rail: a brass rod the width of the case's pitch, standing
     /// off the stiles on a bracket each. Now and then a library ladder hangs on it,
-    /// leaning on the case, and slides along it from time to time. `at` is the face's
-    /// plane at floor level, `n` its normal.
+    /// leaning on the case; pushed, it rolls along the rail to the other end of its
+    /// run. `at` is the face's plane at floor level, `n` its normal.
     fn case_face(&mut self, at: Vec3, n: Vec3) {
         let rot = facing(n);
         // Every face has one, so few triangles: its rod eight round, each bracket (a
@@ -657,24 +728,47 @@ impl Library {
         if !spot_hash(at).is_multiple_of(LADDER_ONE_IN) || !self.room_for_ladder(at) {
             return;
         }
-        // Where it rests along the face and where it slides to, never past the stiles;
-        // slowly, resting long at each end. Each choice its own hash of the spot.
+        // Where it rests along the face and where a push rolls it to, never past the
+        // stiles. Each choice its own hash of the spot.
         let unit = |k: f32| (spot_hash(at + Vec3::Y * k) & 1023) as f32 / 1023.0;
         let reach = STILE_IN - LADDER_HALF;
         let from = (unit(1.0) * 2.0 - 1.0) * reach;
         let span = 0.7 + 0.6 * unit(2.0);
         let to = if from > 0.0 { from - span } else { from + span }.clamp(-reach, reach);
-        let period = 110.0 + 60.0 * unit(3.0);
         let (wood, brass) = ladder();
         let (wood, brass) = (self.shape(wood), self.shape(brass));
         let foot = at + rot * Vec3::X * from;
-        let slide = Motion::Slide {
-            travel: rot * Vec3::X * (to - from),
-            period,
-        };
-        let m = self.mover(foot, slide, period * unit(4.0), None);
+        let m = self.mover(foot, Motion::Still, 0.0, None);
         self.moving(m, wood.at(foot, rot, kind::WOOD, rgba(LADDER_WOOD, 1.0)));
         self.moving(m, brass.at(foot, rot, kind::METAL, rgba(BRASS, 1.0)));
+        // Touched anywhere along it (but where a series' run is behind it, which the
+        // aim takes first): its foot, its top over the rail, its stiles.
+        let (low, high) = (
+            Vec3::new(0.0, 0.035, LADDER_FOOT),
+            Vec3::new(0.0, RAIL_Y, RAIL_OUT + 0.034),
+        );
+        let lean = Quat::from_rotation_arc(Vec3::Y, (high - low).normalize());
+        let size = Vec3::new(LADDER_HALF * 2.0 + 0.06, high.distance(low) + 0.12, 0.12);
+        let middle = foot + rot * ((low + high) * 0.5);
+        let t = self.touchable(
+            Touchable::new(LADDER, "push it", middle, size)
+                .turned(rot * lean)
+                .riding(m),
+        );
+        let roll = Kick::Flips {
+            by: rot * Vec3::X * (to - from),
+            turn: Quat::IDENTITY,
+            scale: 1.0,
+            glow: 1.0,
+            secs: LADDER_ROLL,
+        };
+        self.reacting(m, Reacts::new(t, roll));
+        self.cue(Cue::new(
+            When::Touched(t),
+            Sfx::Roll,
+            foot + rot * Vec3::X * ((to - from) * 0.5),
+            0.5,
+        ));
     }
 
     /// The label holder on shelf `row` of face `f`, as its case has it (`case_boxes`) but
@@ -704,10 +798,13 @@ impl Library {
             here.distance(nearest) > 3.0
         });
         let few = (self.rooms.iter().find(|r| inside(at, r))).is_none_or(|r| {
-            let ladders = self
-                .movers
-                .iter()
-                .filter(|m| matches!(m.motion, Motion::Slide { .. }) && inside(m.pivot, r));
+            // Ladders, and (as when ladders slid by themselves) anything else that slides.
+            let ladder = |m: &Mover| {
+                m.reacts
+                    .is_some_and(|re| self.touchables[re.to as usize].name == LADDER)
+            };
+            let ladders = (self.movers.iter())
+                .filter(|m| (matches!(m.motion, Motion::Slide { .. }) || ladder(m)) && inside(m.pivot, r));
             ladders.count() < 2
         });
         rooms_clear && stairs_clear && few

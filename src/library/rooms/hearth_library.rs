@@ -598,13 +598,7 @@ fn fireplace(lib: &mut Library, frame: &RoomFrame) {
         grow: 0.0,
     };
     lib.waiting(spout, Awaits::new(fin, sing).after(2.5).over(2.5), [steam]);
-    lib.cue(Cue {
-        finish: fin,
-        delay: 1.0,
-        sound: Sfx::Chime,
-        at: logs,
-        volume: 0.5,
-    });
+    lib.cue(Cue::new(fin, Sfx::Chime, logs, 0.5).after(1.0));
     // The mantel: a shelf on corbels, candles in brass sticks, a clock, jars of
     // remedies.
     let my = top + 0.45;

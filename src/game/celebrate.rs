@@ -126,21 +126,43 @@ impl Game {
         filled
     }
 
-    /// Play what waits for the parts of the library that are finished: the sounds
-    /// whose time came since the last frame, and sparks.
+    /// Play what waits for the parts of the library that are finished, and for
+    /// touches: the sounds whose time came since the last frame, and sparks.
     pub(super) fn celebrate(&mut self, dt: f32, audio: &mut Audio) {
         let (from, to) = (self.finished.cued_to, self.clock);
         self.finished.cued_to = to;
         for c in &self.lib.cues {
-            if let Some(t) = self.finished.when(c.finish)
-                && (from..to).contains(&(t + c.delay as f64))
-            {
-                audio.play_at(c.sound, c.volume, c.at);
+            let came = |t: f64| (from..to).contains(&(t + c.delay as f64));
+            match c.when {
+                When::Finished(f) => {
+                    if self.finished.when(f).is_some_and(came) {
+                        audio.play_at(c.sound, c.volume, c.at);
+                    }
+                }
+                When::Touched(i) => {
+                    let h = &self.touched.of[i as usize];
+                    for (j, &t) in h.recent.iter().enumerate() {
+                        if !came(t) {
+                            continue;
+                        }
+                        // Which touch of them all it was, for a phrase a step a touch.
+                        let nth = (h.count as usize).saturating_sub(j + 1);
+                        match c.pitch {
+                            Pitch::Plain => audio.play_at(c.sound, c.volume, c.at),
+                            Pitch::Step(n) => audio.play_pitched_at(c.sound, c.volume, n, c.at),
+                            Pitch::Climb(n) => audio.play_pitched_at(c.sound, c.volume, nth % n.max(1), c.at),
+                        }
+                    }
+                }
             }
         }
         let eye = self.player.eye();
         for (i, sp) in self.lib.sparks.iter().enumerate() {
-            let s = self.finished.when(sp.finish).map(|t| self.clock - t - sp.delay as f64);
+            let when = match sp.when {
+                When::Finished(f) => self.finished.when(f),
+                When::Touched(t) => self.touched.of[t as usize].latest(),
+            };
+            let s = when.map(|t| self.clock - t - sp.delay as f64);
             let seen = if sp.lasts.is_some() { MOMENT_SEEN } else { LASTING_SEEN };
             let owed = &mut self.finished.owed[i];
             let Some(s) = s else { continue };

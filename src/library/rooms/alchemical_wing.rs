@@ -1279,13 +1279,7 @@ fn transmutation(lib: &mut Library, frame: &RoomFrame) {
             0,
         ),
     );
-    lib.cue(Cue {
-        finish: room,
-        delay: 3.0,
-        sound: Sfx::Purchase,
-        at: stone,
-        volume: 0.6,
-    });
+    lib.cue(Cue::new(room, Sfx::Purchase, stone, 0.6).after(3.0));
     // Its crown: a ring of gold coming round it, tipped and slowly wheeling, and a warm
     // light from it over the circle.
     let tip = Quat::from_rotation_x(0.35);

@@ -301,6 +301,18 @@ fn usual_volume(s: Sfx) -> f32 {
         Sfx::Hop => 0.3,
         Sfx::Alight => 0.5,
         Sfx::Wade => 0.2,
+        Sfx::Roll => 0.5,
+        Sfx::Whirr => 0.5,
+        Sfx::Pluck => 0.5,
+        Sfx::Bell => 0.5,
+        Sfx::Knock => 0.5,
+        Sfx::Creak => 0.4,
+        Sfx::Page => 0.4,
+        Sfx::Click => 0.4,
+        Sfx::Puff => 0.4,
+        Sfx::Stoke => 0.6,
+        Sfx::Hoot => 0.5,
+        Sfx::Purr => 0.5,
     }
 }
 
@@ -332,14 +344,19 @@ fn export_sounds() {
         let mut out = Vec::new();
         let gap = match s {
             Sfx::Fanfare | Sfx::Veil | Sfx::Spell | Sfx::Purchase => 3.5,
-            Sfx::Chime | Sfx::Unfold => 1.4,
+            Sfx::Chime | Sfx::Unfold | Sfx::Pluck | Sfx::Bell => 1.4,
+            Sfx::Roll | Sfx::Whirr | Sfx::Stoke | Sfx::Purr => 3.0,
             Sfx::Step => 0.45,
             _ => 0.6,
         };
         let world = matches!(s, Sfx::Thunk | Sfx::Land);
         for i in 0..bank.len().min(12) {
             let at = world.then(|| Vec3::new(0.8 + (i % 3) as f32 * 0.4, 1.0, -2.0));
-            let variant = matches!(s, Sfx::Chime | Sfx::Spell | Sfx::Fanfare | Sfx::Purchase).then_some(i);
+            let variant = matches!(
+                s,
+                Sfx::Chime | Sfx::Spell | Sfx::Fanfare | Sfx::Purchase | Sfx::Pluck | Sfx::Bell
+            )
+            .then_some(i);
             o.play(s, usual_volume(s), variant, at);
             out.extend(o.render(gap));
         }

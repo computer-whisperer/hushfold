@@ -963,13 +963,7 @@ fn in_bloom(lib: &mut Library, frame: &RoomFrame, kit: &Kit) {
         vel: Vec3::Y * 0.5,
         ..Sparks::burst(fin, frame.at(a, o, 0.8))
     });
-    lib.cue(Cue {
-        finish: fin,
-        delay: 1.0,
-        sound: Sfx::Veil,
-        at: heart,
-        volume: 0.5,
-    });
+    lib.cue(Cue::new(fin, Sfx::Veil, heart, 0.5).after(1.0));
     vines(lib, frame, fin, &mut rng);
     shedding(lib, frame, fin);
     petals(lib, frame, fin, &mut rng);

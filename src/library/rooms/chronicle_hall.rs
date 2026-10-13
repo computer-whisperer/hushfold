@@ -355,13 +355,7 @@ fn tapestry(lib: &mut Library, f: &RoomFrame) {
     lib.light_riding(lamp, front, 3.5, [1.0, 0.72, 0.42], 1.0, LightKind::Static);
     let air = at.at + at.q * Vec3::new(0.0, ym, 0.4);
     lib.sparks(Sparks::motes(fin, air, f.size(w * 0.45, (y1 - y0) * 0.45, 0.25)));
-    lib.cue(Cue {
-        finish: fin,
-        delay: lit,
-        sound: Sfx::Veil,
-        at: air,
-        volume: 0.5,
-    });
+    lib.cue(Cue::new(fin, Sfx::Veil, air, 0.5).after(lit));
 }
 
 /// How long after the room is finished the pens writing the timeline meet, in the

@@ -18,8 +18,11 @@ use familiar::Familiar;
 pub use familiar::Role;
 use rooms::Magic;
 mod spells;
+mod touch;
 use spells::Stream;
 pub use spells::{ECHO_SPEED, SPELLS, spell_times};
+use touch::Touched;
+pub use touch::View;
 
 use crate::audio::{Audio, Sfx};
 use crate::catalog;
@@ -47,6 +50,8 @@ const WADE: f32 = 2.5;
 const HEAP_WALL: f32 = 1.3;
 const HEAP_CLEAR: f32 = 0.3;
 const SHELF_REACH: f32 = 4.2;
+/// Drifting sparks keep this far from the player's body (across the floor).
+const SHY: f32 = 0.9;
 /// How far off a stopped clock's face can be read by aiming at it.
 const CLOCK_READ: f32 = 12.0;
 /// Places a folio takes in the arms (`Library::is_folio`), and the share of a throw's
@@ -485,6 +490,8 @@ pub enum Aim {
     Familiar(usize),
     /// A stopped clock in the Clockworks (`Library::stopped`), by its face.
     Clock(usize),
+    /// Something to touch (`Library::touchables`).
+    Touch(u32),
 }
 
 /// A press on a pile while the button is held: released quickly it takes the book
@@ -545,12 +552,24 @@ pub struct Player {
     /// In a heap too deep to walk into (books fell round them), and not yet waded
     /// clear of it.
     pub in_heap: bool,
+    /// Sitting, or looking through an eyepiece (`touch`): where the eye has gone.
+    pub view: Option<View>,
 }
 
 impl Player {
     pub fn eye(&self) -> Vec3 {
         let lift = if self.head_bob { 0.025 } else { 0.0 };
-        self.pos + Vec3::Y * (EYE + libm::sinf(self.bob * 2.0).abs() * lift)
+        let own = self.pos + Vec3::Y * (EYE + libm::sinf(self.bob * 2.0).abs() * lift);
+        match self.view {
+            Some(v) => own.lerp(v.eye, v.eased()),
+            None => own,
+        }
+    }
+
+    /// Settled in a view (sitting or looking through something), not on the way to
+    /// or from one: walking, aiming and the take button wait.
+    pub fn viewing(&self) -> bool {
+        self.view.is_some_and(|v| !v.leaving)
     }
     pub fn forward(&self) -> Vec3 {
         Vec3::new(
@@ -728,6 +747,10 @@ pub struct Game {
     /// first hop explained, the room the player is in, and the rooms whose ask has
     /// been said (by bit).
     wary: std::collections::HashMap<u32, (u8, f32)>,
+    /// How each touchable has been touched this session (`touch`).
+    touched: Touched,
+    /// The plan of the library is open (a touch of a plan board).
+    pub plan_open: bool,
     told_restless: bool,
     in_room: Option<usize>,
     told_rooms: u32,
@@ -856,6 +879,7 @@ impl Game {
                 head_bob: true,
                 grounded: true,
                 in_heap: false,
+                view: None,
             },
             lumens: 0,
             earned: 0,
@@ -880,6 +904,8 @@ impl Game {
             told_folio: false,
             threshold,
             wary: Default::default(),
+            touched: Touched::new(lib.touchables.len()),
+            plan_open: false,
             told_restless: false,
             in_room: None,
             told_rooms: 0,
@@ -1094,6 +1120,18 @@ impl Game {
         }
     }
 
+    /// Pose every mover for now (`motion`).
+    fn pose_movers(&mut self) {
+        let (finished, clock) = (&self.finished, self.clock);
+        let now = motion::Now {
+            t: clock,
+            since: &|f| finished.when(f).map(|t| clock - t),
+            touches: &self.touched.of,
+            eye: self.player.eye(),
+        };
+        motion::pose(&self.lib.movers, &now, &mut self.poses);
+    }
+
     /// Script aid: lift every gate.
     pub fn open_all_gates(&mut self) {
         for g in 0..self.lib.world.gates().len() {
@@ -1106,19 +1144,23 @@ impl Game {
     pub fn update(&mut self, dt: f32, input: &Input, audio: &mut Audio, can_play: bool) {
         self.time += dt;
         self.clock += dt as f64;
-        let (finished, clock) = (&self.finished, self.clock);
-        motion::pose(
-            &self.lib.movers,
-            clock,
-            &|f| finished.when(f).map(|t| clock - t),
-            &mut self.poses,
-        );
+        self.pose_movers();
         if can_play {
             self.play_time += dt as f64;
         }
         let bob_before = self.player.bob;
         let grounded = self.player.grounded;
-        let landed = self.update_player(dt, input);
+        self.update_touches(dt, input);
+        // Settled in a view, the eye only looks about, and only once it is there.
+        let still = Input {
+            look: if self.player.view.is_some_and(|v| v.k >= 1.0) {
+                input.look
+            } else {
+                Vec2::ZERO
+            },
+            ..Default::default()
+        };
+        let landed = self.update_player(dt, if self.player.view.is_some() { &still } else { input });
         // Walking (not standing or creeping) startles restless books nearby.
         let pace = Vec2::new(self.player.vel.x, self.player.vel.z).length();
         if can_play && self.player.grounded && pace >= rooms::STARTLE_SPEED {
@@ -1151,7 +1193,11 @@ impl Game {
                 audio.play(Sfx::Wade, (0.15 + 0.3 * deep).min(0.5));
             }
         }
-        self.aim = if can_play { self.compute_aim() } else { Aim::None };
+        self.aim = if can_play && !self.player.viewing() {
+            self.compute_aim()
+        } else {
+            Aim::None
+        };
 
         if can_play {
             if input.regroup {
@@ -1182,7 +1228,7 @@ impl Game {
                 self.manual_pick = self.active_book();
                 audio.play(Sfx::Tick, 0.25);
             }
-            if input.primary_pressed {
+            if input.primary_pressed && self.player.view.is_none() {
                 self.press(audio);
             }
             self.update_scoop(dt, input, audio);
@@ -1457,6 +1503,16 @@ impl Game {
             best = Aim::Familiar(i);
             best_t = t;
         }
+        // Things to touch in front of all that, but a series' run you carry a book of
+        // keeps the aim: a ladder leaning on a case never stops a book being filed (a
+        // click on it otherwise rolls it out of the way).
+        let files = |r: &Run| (self.held.iter()).any(|&b| self.lib.books[b as usize].series == r.series);
+        if !matches!(best, Aim::Shelf { run: Some(r), .. } if files(&r))
+            && let Some((i, t)) = self.aimed_touchable(o, d, best_t.min(block + 0.3))
+        {
+            best = Aim::Touch(i);
+            best_t = t;
+        }
         // Stopped clocks' faces, from the front, nearer than all that.
         for (k, c) in self.lib.stopped.iter().enumerate() {
             let dn = d.dot(c.n);
@@ -1524,6 +1580,7 @@ impl Game {
                 }
                 audio.play(Sfx::Whoosh, 0.35);
             }
+            Aim::Touch(i) => self.touch(i),
             _ => {}
         }
     }
@@ -2075,7 +2132,18 @@ impl Game {
     }
 
     fn update_particles(&mut self, dt: f32) {
+        // Drifting ones (motes, fireflies, petals) part round the player's body.
+        let (feet, head) = (self.player.pos.y, self.player.pos.y + BODY_H);
+        let body = Vec2::new(self.player.pos.x, self.player.pos.z);
         for p in &mut self.particles {
+            if p.wander > 0.0 && p.pos.y > feet && p.pos.y < head + 0.3 {
+                let off = Vec2::new(p.pos.x, p.pos.z) - body;
+                let d = off.length();
+                if d < SHY && d > 1e-4 {
+                    let push = off / d * (SHY - d) * 6.0 * dt;
+                    p.vel += Vec3::new(push.x, 0.0, push.y);
+                }
+            }
             p.life += dt;
             p.pos += p.vel * dt;
             p.vel *= 1.0 - dt * p.drag;
@@ -2431,7 +2499,10 @@ impl Game {
 
     pub fn view_proj(&self, aspect: f32) -> Mat4 {
         let view = Mat4::look_to_rh(self.player.eye(), self.player.forward(), Vec3::Y);
-        let proj = Mat4::perspective_rh(vfov(aspect, self.fov), aspect, 0.03, 140.0);
+        // An eyepiece narrows the view as the eye settles to it.
+        let zoom = self.player.view.map_or(1.0, |v| 1.0 + (v.zoom - 1.0) * v.eased());
+        let fov = 2.0 * libm::atanf(libm::tanf(vfov(aspect, self.fov) * 0.5) / zoom);
+        let proj = Mat4::perspective_rh(fov, aspect, 0.03, 140.0);
         proj * view
     }
 
@@ -2717,13 +2788,7 @@ impl Game {
         // Things that move, posed, if they are in view and not lost in the fog.
         let eye = self.player.eye();
         if self.poses.len() != self.lib.movers.len() {
-            let (finished, clock) = (&self.finished, self.clock);
-            motion::pose(
-                &self.lib.movers,
-                clock,
-                &|f| finished.when(f).map(|t| clock - t),
-                &mut self.poses,
-            );
+            self.pose_movers();
         }
         for (m, pose) in self.lib.movers.iter().zip(&self.poses) {
             let c = pose.point(m.pivot);
@@ -3782,6 +3847,7 @@ mod tests {
             head_bob: true,
             grounded: true,
             in_heap: false,
+            view: None,
         };
     }
 

@@ -816,13 +816,7 @@ fn great_clock(lib: &mut Library, frame: &RoomFrame) {
             ..Sparks::burst(fin, at + n * 0.04)
         });
     }
-    lib.cue(Cue {
-        finish: fin,
-        delay: STRIKES,
-        sound: Sfx::Chime,
-        at: c,
-        volume: 0.8,
-    });
+    lib.cue(Cue::new(fin, Sfx::Chime, c, 0.8).after(STRIKES));
     // The pendulum's case: a plinth, posts, a back panel and a crown under the dial.
     let d = wall - 0.28;
     lib.decor(piece(frame, (-0.85, 0.85), (d, wall), (0.0, 0.35), kind::WOOD, WALNUT));

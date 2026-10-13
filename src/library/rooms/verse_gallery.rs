@@ -1115,13 +1115,7 @@ fn alcove_cranes(lib: &mut Library, f: &RoomFrame, rings: [u32; 2]) {
             spread: Vec3::splat(0.25),
             ..Sparks::burst(fin, shelf)
         });
-        lib.cue(Cue {
-            finish: fin,
-            delay: 0.3,
-            sound: Sfx::Unfold,
-            at: shelf,
-            volume: 0.45,
-        });
+        lib.cue(Cue::new(fin, Sfx::Unfold, shelf, 0.45).after(0.3));
     }
 }
 
@@ -1146,11 +1140,5 @@ fn pages_lift(lib: &mut Library, f: &RoomFrame) {
         spread: Vec3::new(0.15, 0.03, 0.12),
         ..Sparks::burst(fin, book)
     });
-    lib.cue(Cue {
-        finish: fin,
-        delay: 1.0,
-        sound: Sfx::Unfold,
-        at: f.at(FLOCK.0, FLOCK.1, 3.8),
-        volume: 0.8,
-    });
+    lib.cue(Cue::new(fin, Sfx::Unfold, f.at(FLOCK.0, FLOCK.1, 3.8), 0.8).after(1.0));
 }

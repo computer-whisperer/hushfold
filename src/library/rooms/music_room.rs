@@ -1343,13 +1343,7 @@ fn chimes(lib: &mut Library, frame: &RoomFrame, a: f32, o: f32) {
     ));
     let tube = lib.shape(Mesh::cylinder(12));
     let fin = Finish::Room(frame.dept);
-    lib.cue(Cue {
-        finish: fin,
-        delay: CHIMES_RUN,
-        sound: Sfx::Chime,
-        at: frame.at(a, o, 1.5),
-        volume: 0.8,
-    });
+    lib.cue(Cue::new(fin, Sfx::Chime, frame.at(a, o, 1.5), 0.8).after(CHIMES_RUN));
     for k in 0..8 {
         let x = a - w + 0.2 + k as f32 * 0.228;
         let len = 1.45 - k as f32 * 0.1;

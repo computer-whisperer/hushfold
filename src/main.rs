@@ -649,6 +649,11 @@ impl Running {
                 Some("fill") => self.game.script_fill_category(num(1) as usize, num(2)),
                 Some("take") => self.game.script_take(num(1) as usize, num(2) as usize),
                 Some("faceslot") => self.game.script_face_active_slot(),
+                // touch <word>: touch the nearest thing whose name holds it, as a click;
+                // facetouch <word>: face it; things: list those within 20 m.
+                Some("touch") => self.game.script_touch(w.get(1).copied().unwrap_or("")),
+                Some("facetouch") => self.game.script_face_touchable(w.get(1).copied().unwrap_or("")),
+                Some("things") => self.game.script_list_touchables(),
                 Some("cycle") => self.input.cycle += num(1) as i32,
                 // go x y z | pile | slot | familiar <i> [hurry]: walk there (beside a pile,
                 // before the active book's slot, a little way off a familiar), round what is

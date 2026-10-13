@@ -532,13 +532,7 @@ fn ward_drawn_in(lib: &mut Library, f: &RoomFrame) {
         rgba: [0.7, 0.45, 1.0, 1.4],
         ..Sparks::motes(fin, f.at(0.0, WARD, 2.6), Vec3::new(2.8, 1.0, 2.8))
     });
-    lib.cue(Cue {
-        finish: fin,
-        delay: 1.6,
-        sound: Sfx::Veil,
-        at: heart,
-        volume: 0.7,
-    });
+    lib.cue(Cue::new(fin, Sfx::Veil, heart, 0.7).after(1.6));
 }
 
 /// A heavy lectern in the aisle on side `s` at `o`, facing the ward, a grimoire on it

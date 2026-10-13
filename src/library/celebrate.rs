@@ -3,7 +3,8 @@
 //! or dark, then lit), sparks and sounds. Generation lays them down here, where it
 //! lays down everything else; the game knows when each part was finished
 //! (`game::celebrate`) and plays them. Looks and sounds only, as motion is: nothing
-//! that waits is in anyone's way, and saves never see it.
+//! that waits is in anyone's way, and saves never see it. Sparks and sounds can wait
+//! for a touch instead (`When::Touched`, `touch`), coming each time it is touched.
 
 use super::Library;
 use super::motion::Motion;
@@ -24,6 +25,20 @@ pub enum Finish {
     Storey(usize),
     /// Every book in the library.
     Library,
+}
+
+/// What sparks or a sound wait for: a part of the library finished (once, for good),
+/// or a touchable touched (`touch`; each time, from that touch).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum When {
+    Finished(Finish),
+    Touched(u32),
+}
+
+impl From<Finish> for When {
+    fn from(f: Finish) -> When {
+        When::Finished(f)
+    }
 }
 
 /// What a mover waits for, and how it changes once that is finished: `delay` seconds
@@ -113,9 +128,9 @@ impl Awaits {
     }
 }
 
-/// A source of sparks (or petals, scraps of paper, motes) that waits for `finish`:
+/// A source of sparks (or petals, scraps of paper, motes) that waits for `when`:
 /// from `delay` seconds after it, for `lasts` seconds (the moment) or for good
-/// (`None`, a lasting change). They start anywhere in the box `at` ± `spread`, `rate`
+/// (`None`, a lasting change; a touch's always has a moment). They start anywhere in the box `at` ± `spread`, `rate`
 /// a second, moving at `vel` give or take `jitter` each way; they rise at `lift`
 /// m/s² (falling if negative), their speed dies away by `drag` a second, they are
 /// pushed about at random by up to `wander` m/s², and each lives `life` seconds. An
@@ -125,7 +140,7 @@ impl Awaits {
 /// from `RoomFrame::size`). Build from `burst` or `motes` and change what differs.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Sparks {
-    pub finish: Finish,
+    pub when: When,
     pub delay: f32,
     pub lasts: Option<f32>,
     pub at: Vec3,
@@ -145,9 +160,9 @@ pub struct Sparks {
 impl Sparks {
     /// The moment: for two seconds, glints of gold rising from round `at` and
     /// spreading as they go.
-    pub fn burst(finish: Finish, at: Vec3) -> Sparks {
+    pub fn burst(when: impl Into<When>, at: Vec3) -> Sparks {
         Sparks {
-            finish,
+            when: when.into(),
             delay: 0.0,
             lasts: Some(2.0),
             at,
@@ -167,7 +182,7 @@ impl Sparks {
 
     /// For good: a few slow motes of warm light drifting about the box `at` ±
     /// `spread`.
-    pub fn motes(finish: Finish, at: Vec3, spread: Vec3) -> Sparks {
+    pub fn motes(when: impl Into<When>, at: Vec3, spread: Vec3) -> Sparks {
         Sparks {
             lasts: None,
             spread,
@@ -180,20 +195,58 @@ impl Sparks {
             life: 6.0,
             rgba: [1.0, 0.85, 0.55, 1.5],
             size: Vec3::splat(0.012),
-            ..Sparks::burst(finish, at)
+            ..Sparks::burst(when, at)
         }
     }
 }
 
-/// A sound that waits for `finish`: `sound` from `at`, `delay` seconds after it, at
-/// `volume` (0 to 1). Heard only when it is finished in play, never on loading.
+/// A sound that waits for `when`: `sound` from `at`, `delay` seconds after it, at
+/// `volume` (0 to 1), pitched as `pitch` says. Heard only when it is finished or
+/// touched in play, never on loading.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Cue {
-    pub finish: Finish,
+    pub when: When,
     pub delay: f32,
     pub sound: Sfx,
     pub at: Vec3,
     pub volume: f32,
+    pub pitch: Pitch,
+}
+
+impl Cue {
+    /// `sound` from `at` when `when` comes, at `volume`.
+    pub fn new(when: impl Into<When>, sound: Sfx, at: Vec3, volume: f32) -> Cue {
+        Cue {
+            when: when.into(),
+            delay: 0.0,
+            sound,
+            at,
+            volume,
+            pitch: Pitch::Plain,
+        }
+    }
+
+    pub fn after(self, delay: f32) -> Cue {
+        Cue { delay, ..self }
+    }
+
+    #[allow(dead_code)] // TEMP (round 14), as `touch`.
+    pub fn pitched(self, pitch: Pitch) -> Cue {
+        Cue { pitch, ..self }
+    }
+}
+
+/// Which of a sound's variants a cue plays. A tonal sound's (`Sfx::Pluck`,
+/// `Sfx::Bell`, `Sfx::Chime`) are the steps of a pentatonic scale, in the music's key.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[allow(dead_code)] // TEMP (round 14), as `touch`.
+pub enum Pitch {
+    /// Any, at random.
+    Plain,
+    /// Step `n`.
+    Step(usize),
+    /// Up the first `n` steps, one a touch, and round again: a phrase played on it.
+    Climb(usize),
 }
 
 impl Library {

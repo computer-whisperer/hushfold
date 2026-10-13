@@ -61,10 +61,34 @@ pub enum Sfx {
     Alight,
     /// A footfall into a heap of books; louder the deeper it is.
     Wade,
+    /// A library ladder rolling along its rail and coming to rest.
+    Roll,
+    /// Something spun on its bearings (a globe, an orrery) whirring down.
+    Whirr,
+    /// A harp string; `play_pitched` by its step of the scale.
+    Pluck,
+    /// A small bell or chime struck; `play_pitched` by its step of the scale.
+    Bell,
+    /// A knock on wood.
+    Knock,
+    /// Old wood taking a weight: a chair sat in.
+    Creak,
+    /// A page turned.
+    Page,
+    /// A brass switch or catch.
+    Click,
+    /// A breath of air: a candle put out.
+    Puff,
+    /// A fire stirred: it draws up and crackles.
+    Stoke,
+    /// An owl near at hand.
+    Hoot,
+    /// A cat purring.
+    Purr,
 }
 
 impl Sfx {
-    pub const ALL: [Sfx; 18] = [
+    pub const ALL: [Sfx; 30] = [
         Sfx::Thunk,
         Sfx::Rustle,
         Sfx::Whoosh,
@@ -83,6 +107,18 @@ impl Sfx {
         Sfx::Hop,
         Sfx::Alight,
         Sfx::Wade,
+        Sfx::Roll,
+        Sfx::Whirr,
+        Sfx::Pluck,
+        Sfx::Bell,
+        Sfx::Knock,
+        Sfx::Creak,
+        Sfx::Page,
+        Sfx::Click,
+        Sfx::Puff,
+        Sfx::Stoke,
+        Sfx::Hoot,
+        Sfx::Purr,
     ];
 }
 
@@ -336,6 +372,16 @@ impl Audio {
             sfx: s,
             vol,
             variant: None,
+            at: Some(at),
+        });
+    }
+
+    /// Play variant `step` of `s` from `at` in the world.
+    pub fn play_pitched_at(&mut self, s: Sfx, vol: f32, step: usize, at: Vec3) {
+        self.send(Cmd::Play {
+            sfx: s,
+            vol,
+            variant: Some(step),
             at: Some(at),
         });
     }

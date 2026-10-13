@@ -37,13 +37,7 @@ pub(super) fn furnish(lib: &mut Library, frame: &RoomFrame, rng: &mut StdRng, ti
     orrery(lib, frame);
     telescope(lib, frame);
     // After the category's fanfare has begun, a swell with glints in it.
-    lib.cue(Cue {
-        finish: Finish::Room(frame.dept),
-        delay: 1.0,
-        sound: Sfx::Veil,
-        at: frame.at(0.0, COURT, 3.0),
-        volume: 0.7,
-    });
+    lib.cue(Cue::new(Finish::Room(frame.dept), Sfx::Veil, frame.at(0.0, COURT, 3.0), 0.7).after(1.0));
 }
 
 /// Shelve `cat` across `faces` (all facing one way), left to right as you face them.
