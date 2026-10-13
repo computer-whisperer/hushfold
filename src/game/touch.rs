@@ -221,16 +221,16 @@ impl Game {
         &self.touched.of[i as usize]
     }
 
-    /// Script aid: the nearest touchable whose name holds `word` (any case).
+    /// Script aid: the nearest touchable there now (not one waiting to come) whose
+    /// name holds `word` (any case).
     pub fn touchable_named(&self, word: &str) -> Option<u32> {
         let word = word.to_lowercase();
         let eye = self.player.eye();
-        (0..self.lib.touchables.len() as u32)
-            .filter(|&i| self.lib.touchables[i as usize].name.to_lowercase().contains(&word))
-            .min_by(|&a, &b| {
-                let d = |i: u32| self.lib.touchables[i as usize].at.distance(eye);
-                d(a).total_cmp(&d(b))
-            })
+        (0..self.lib.touchables.len())
+            .filter(|&i| self.lib.touchables[i].name.to_lowercase().contains(&word))
+            .filter_map(|i| self.touchable(i).map(|t| (i as u32, t.at.distance(eye))))
+            .min_by(|a, b| a.1.total_cmp(&b.1))
+            .map(|(i, _)| i)
     }
 
     /// Script aid: touch the nearest touchable whose name holds `word`, as a click.
@@ -247,7 +247,10 @@ impl Game {
             eprintln!("facetouch: nothing called {word:?}");
             return;
         };
-        let d = (self.lib.touchables[i as usize].at - self.player.eye()).normalize_or(Vec3::NEG_Z);
+        let at = self
+            .touchable(i as usize)
+            .map_or(self.lib.touchables[i as usize].at, |t| t.at);
+        let d = (at - self.player.eye()).normalize_or(Vec3::NEG_Z);
         self.player.yaw = libm::atan2f(d.x, -d.z);
         self.player.pitch = libm::asinf(d.y.clamp(-1.0, 1.0));
     }
