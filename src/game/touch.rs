@@ -438,4 +438,17 @@ mod tests {
         assert!(g.familiars().all(|(_, posted)| !posted));
         assert_eq!(g.familiars().count(), 3);
     }
+
+    /// A plan board opens the plan (the main loop takes it up and shows it).
+    #[test]
+    fn a_plan_board_opens_the_plan() {
+        let mut g = Game::new(Layout::Great);
+        let board = g
+            .lib
+            .touchable(Touchable::new("A plan", "read it", Vec3::Y, Vec3::ONE).does(Does::Plan));
+        g.touched = Touched::new(g.lib.touchables.len());
+        assert!(!g.plan_open);
+        g.touch(board);
+        assert!(g.plan_open);
+    }
 }

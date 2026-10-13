@@ -381,6 +381,9 @@ impl Running {
         let playing = self.playing();
         self.hud.spell_pick = self.hud.prompts.pad().then(|| self.spell_picked());
         self.game.update(dt, &self.input, &mut self.audio, playing);
+        if std::mem::take(&mut self.game.plan_open) {
+            self.show(Screen::Plan);
+        }
         self.game.update_sound(&mut self.audio);
         // A scripted run's sound is made in step with its frames (and kept with a clip).
         let mix = if self.scripted {
@@ -713,6 +716,7 @@ impl Running {
                         Some("pause") => Screen::Pause,
                         Some("grimoire") => Screen::Grimoire,
                         Some("cheats") => Screen::Cheats,
+                        Some("plan") => Screen::Plan,
                         Some("settings") => Screen::Settings {
                             from_title: w.get(2) == Some(&"title"),
                         },

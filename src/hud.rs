@@ -11,6 +11,7 @@ use glam::{Mat4, Vec3, Vec4};
 use std::path::PathBuf;
 
 mod menus;
+mod plan;
 
 pub struct Hud {
     pub settings: Settings,
@@ -49,6 +50,8 @@ pub enum Screen {
     Grimoire,
     /// F9 while playing.
     Cheats,
+    /// The plan of the library, opened at a plan board.
+    Plan,
     /// Reached from the title screen or the pause screen, where it goes back to.
     Settings {
         from_title: bool,
@@ -61,7 +64,7 @@ impl Screen {
     pub fn back(self) -> Option<Screen> {
         Some(match self {
             Screen::Play => Screen::Pause,
-            Screen::Pause | Screen::Grimoire | Screen::Cheats | Screen::Intro => Screen::Play,
+            Screen::Pause | Screen::Grimoire | Screen::Cheats | Screen::Plan | Screen::Intro => Screen::Play,
             Screen::Settings { from_title: false } => Screen::Pause,
             Screen::Settings { from_title: true } | Screen::Title(TitlePage::NewGame | TitlePage::Load) => {
                 Screen::Title(TitlePage::Main)
@@ -199,6 +202,10 @@ pub fn draw(ctx: &egui::Context, g: &Game, hud: &mut Hud, aspect: f32) -> Vec<Hu
         Screen::Cheats => {
             play(ctx, g, hud, aspect);
             cheat_window(ctx, g, &mut actions);
+        }
+        Screen::Plan => {
+            play(ctx, g, hud, aspect);
+            plan::plan(ctx, g, hud.prompts, &mut actions);
         }
         Screen::Title(page) => menus::title(ctx, hud, page, &mut actions),
         Screen::Intro => menus::intro(ctx, hud.prompts, &mut actions),
