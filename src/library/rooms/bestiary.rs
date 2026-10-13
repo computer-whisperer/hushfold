@@ -6,9 +6,14 @@
 //!
 //! Each of the room's categories finished stirs the egg a little more and lights it a
 //! little brighter. The room finished, it hatches (`hatch`).
+//!
+//! To touch: the egg rocks when tapped and something inside knocks back; the old
+//! dragon swings on its chains when a thrown book strikes it; the hatchling watches you
+//! come near and puffs smoke when stroked.
 
 use super::*;
 use crate::audio::Sfx;
+use crate::library::touch::{Heeds, Kick, Reacts, Touchable};
 use std::f32::consts::{FRAC_PI_2, PI};
 
 /// How deep a wall case stands from its back.
@@ -36,6 +41,10 @@ const STIR: f32 = 1.09;
 const QUICKEN: f32 = 2.5;
 /// Glints the egg gives off: pale green and gold.
 const GLINT: [f32; 4] = [0.7, 1.4, 0.9, 2.2];
+/// The old dragon's bones, as the crosshair names them.
+const SKELETON: &str = "The dragon's skeleton";
+/// Seconds after the egg is tapped that something inside knocks back.
+const KNOCKS_BACK: f32 = 0.6;
 
 pub(super) fn furnish(lib: &mut Library, frame: &RoomFrame, rng: &mut StdRng, titles: &mut HashSet<String>) {
     shelves(lib, frame, rng, titles);
@@ -465,8 +474,8 @@ fn specimens(lib: &mut Library, frame: &RoomFrame, s: f32) {
 /// The skeleton of a dragon hung on chains from the beams along the hall, its head
 /// toward the door, a dull light in its eyes: the spine and its vertebrae tapering to
 /// the tail, ribs curving down and in, legs dangling, the bones of its half-spread
-/// wings, and the skull with its jaw hanging open. It sways a hair on its chains.
-/// Returns its mover and where its eyes are.
+/// wings, and the skull with its jaw hanging open. It sways a hair on its chains, and
+/// swings on them when a book strikes it. Returns its mover and where its eyes are.
 fn skeleton(lib: &mut Library, frame: &RoomFrame) -> (u32, [Vec3; 2]) {
     let (u, v, up) = (frame.across(), frame.out(), Vec3::Y);
     let fwd = -v;
@@ -647,7 +656,27 @@ fn skeleton(lib: &mut Library, frame: &RoomFrame) -> (u32, [Vec3; 2]) {
         amp: 0.005,
         period: 19.0,
     };
-    let hung = lib.mover(pivot, rock, 0.0, Some(hung));
+    let mut hung = lib.mover(pivot, rock, 0.0, Some(hung));
+    // A thrown book striking it, or a touch from under it, swings it on its chains,
+    // its spine going from side to side and settling: its body (o, half across,
+    // heights), and its wings, struck the harder.
+    for (o, a, y, amp) in [
+        ((17.0, 29.4), 0.75, (3.0, 4.8), 0.05),
+        ((20.4, 23.5), 3.7, (4.25, 5.0), 0.07),
+    ] {
+        let at = frame.at(0.0, (o.0 + o.1) * 0.5, (y.0 + y.1) * 0.5);
+        let size = frame.size(2.0 * a, y.1 - y.0, o.1 - o.0);
+        let t = lib.touchable(Touchable::new(SKELETON, "set it swaying", at, size).struck());
+        hung = lib.mover(pivot, Motion::Still, 0.0, Some(hung));
+        let swings = Kick::Ring {
+            axis: v,
+            amp,
+            period: 2.4,
+            secs: 7.0,
+        };
+        lib.reacting(hung, Reacts::new(t, swings));
+        lib.cue(Cue::new(When::Touched(t), Sfx::Creak, frame.at(0.0, 23.0, 4.6), 0.3));
+    }
     let bones = lib.shape(bones.mesh);
     lib.moving(hung, bones.at(pivot, Quat::IDENTITY, kind::PLAIN, BONE));
     let chains = lib.shape(chains);
@@ -670,7 +699,8 @@ fn skeleton(lib: &mut Library, frame: &RoomFrame) -> (u32, [Vec3; 2]) {
 }
 
 /// A nest of twigs on a stone plinth at the far end of the hall, an egg in it with a
-/// faint glow of its own, rocking now and then as if something stirred inside.
+/// faint glow of its own, rocking now and then as if something stirred inside, and
+/// answering a tap.
 fn egg(lib: &mut Library, frame: &RoomFrame) {
     let o = EGG_O;
     let stone = [0.42, 0.39, 0.35];
@@ -767,9 +797,14 @@ fn egg(lib: &mut Library, frame: &RoomFrame) {
     };
     let first = lib.mover(foot, rock(2.3), 0.0, Some(quicken));
     let rocking = lib.mover(foot, rock(2.5), 0.0, Some(first));
+    // Tapped, it rocks in the nest; a moment later something inside knocks back, and
+    // it rocks again the other way and warms, it and the nest's light, settling.
+    let tapped = lib.mover(foot, Motion::Still, 0.0, Some(rocking));
+    let answers = lib.mover(foot, Motion::Still, 0.0, Some(tapped));
+    let warms = lib.mover(foot, Motion::Still, 0.0, Some(answers));
     let glow = SHELL[3] * STIR.powi(frame.categories.len() as i32) * QUICKEN;
     lib.moving(
-        rocking,
+        warms,
         shell.at(
             foot,
             Quat::IDENTITY,
@@ -777,7 +812,38 @@ fn egg(lib: &mut Library, frame: &RoomFrame) {
             [SHELL[0], SHELL[1], SHELL[2], glow],
         ),
     );
-    lib.light(c + up * 0.8, 3.5, [0.4, 0.9, 0.8], 0.5, LightKind::Static);
+    let egg = Touchable::new(
+        "The dragon's egg",
+        "tap it",
+        foot + up * (EGG.y * 0.5),
+        Vec3::new(EGG.x, EGG.y, EGG.x) + Vec3::splat(0.04),
+    );
+    let t = lib.touchable(egg.riding(warms));
+    let rocks = |axis: Vec3, amp: f32, period: f32| Kick::Ring {
+        axis,
+        amp,
+        period,
+        secs: period * 2.5,
+    };
+    lib.reacting(tapped, Reacts::new(t, rocks(out, 0.1, 0.8)));
+    lib.reacting(answers, Reacts::new(t, rocks(across, 0.06, 0.6)).after(KNOCKS_BACK));
+    let warmer = Kick::Flares { glow: 1.8, secs: 3.0 };
+    lib.reacting(warms, Reacts::new(t, warmer).after(KNOCKS_BACK));
+    let lamp = lib.mover(c + up * 0.8, Motion::Still, 0.0, None);
+    lib.reacting(lamp, Reacts::new(t, warmer).after(KNOCKS_BACK));
+    lib.light_riding(lamp, c + up * 0.8, 3.5, [0.4, 0.9, 0.8], 0.5, LightKind::Static);
+    let heart = foot + up * 0.22;
+    lib.cue(Cue::new(When::Touched(t), Sfx::Knock, heart, 0.3));
+    lib.cue(Cue::new(When::Touched(t), Sfx::Knock, heart, 0.22).after(KNOCKS_BACK));
+    lib.sparks(Sparks {
+        delay: KNOCKS_BACK,
+        lasts: Some(0.25),
+        rate: 24.0,
+        rgba: GLINT,
+        spread: Vec3::splat(0.1),
+        vel: up * 0.35,
+        ..Sparks::burst(When::Touched(t), foot + up * 0.3)
+    });
 }
 
 /// Along the egg's outline from its foot (0) to its tip (1).
@@ -1009,7 +1075,8 @@ fn hatch(lib: &mut Library, frame: &RoomFrame, hung: u32, eyes: [Vec3; 2]) {
 /// its egg, a curled tail over the rim and round the shell, forepaws on the rim, folded
 /// wings, a lifted head with nubs of horn and warm eyes. It rises in as the shell
 /// cracks, its head bowed; lifts its head, stretches its wings and folds them; then
-/// breathes and looks slowly about.
+/// breathes and looks slowly about, and toward you as you come near. Stroked, it puffs
+/// smoke.
 fn hatchling(lib: &mut Library, frame: &RoomFrame, foot: Vec3) {
     let fin = Finish::Room(frame.dept);
     let up = Vec3::Y;
@@ -1061,6 +1128,14 @@ fn hatchling(lib: &mut Library, frame: &RoomFrame, foot: Vec3) {
     lib.awaiting(held, Awaits::new(fin, rise).after(HATCH + 0.15).over(1.4));
     let body = lib.shape(body);
     lib.moving(held, body.at(foot, Quat::IDENTITY, kind::PLAIN, scales));
+    // Not there to touch till it hatches.
+    let stroked = Touchable::new(
+        "The hatchling",
+        "stroke it",
+        foot + at(0.0, 0.2, 0.03),
+        frame.size(0.42, 0.4, 0.42),
+    );
+    let t = lib.touchable(stroked.riding(held));
     // The head on its neck: bowed as it rises (turned down at once, while it is not
     // there yet, then back up), then looking about.
     let neck = foot + at(0.0, 0.2, 0.06);
@@ -1077,13 +1152,65 @@ fn hatchling(lib: &mut Library, frame: &RoomFrame, foot: Vec3) {
         lift,
         Awaits::new(fin, turn(bowed.inverse())).after(HATCH + 1.6).over(1.2),
     );
+    // It looks toward you as you come near, and about besides.
+    let watching = lib.mover(neck, Motion::Still, 0.0, Some(lift));
+    lib.heeding(
+        watching,
+        Heeds::Watches {
+            axis: up,
+            ahead: fwd,
+            max: 0.6,
+            range: 4.0,
+        },
+    );
     let look = Motion::Swing {
         axis: up,
         amp: 0.4,
         period: 11.0,
     };
-    let looking = lib.mover(neck, look, 0.0, Some(lift));
+    let looking = lib.mover(neck, look, 0.0, Some(watching));
     lib.awaiting(looking, Awaits::starts(fin).after(HATCH + 3.2).over(3.0));
+    // Stroked, it lifts its snout and puffs smoke and a few embers. Lifted, its nose
+    // is near the line it turns about, so the puff leaves its nose wherever it looks.
+    let snout_up = 0.5;
+    let puffs = lib.mover(neck, Motion::Still, 0.0, Some(looking));
+    let lifts = Kick::Goes {
+        by: Vec3::ZERO,
+        turn: Quat::from_axis_angle(u, -snout_up),
+        secs: 0.35,
+        hold: 0.7,
+    };
+    lib.reacting(puffs, Reacts::new(t, lifts));
+    let nose = foot + at(0.0, 0.32, 0.215) - neck;
+    let nose = neck + Quat::from_axis_angle(u, -snout_up) * nose;
+    lib.cue(Cue::new(When::Touched(t), Sfx::Puff, nose, 0.4).after(0.3));
+    lib.sparks(Sparks {
+        kind: kind::MIST,
+        rgba: [0.7, 0.7, 0.72, 0.35],
+        size: Vec3::splat(0.05),
+        delay: 0.3,
+        lasts: Some(0.35),
+        rate: 36.0,
+        spread: Vec3::splat(0.02),
+        vel: up * 0.4,
+        jitter: Vec3::new(0.06, 0.08, 0.06),
+        lift: 0.15,
+        drag: 1.0,
+        life: 1.8,
+        ..Sparks::burst(When::Touched(t), nose)
+    });
+    lib.sparks(Sparks {
+        delay: 0.3,
+        lasts: Some(0.25),
+        rate: 12.0,
+        rgba: [1.6, 0.7, 0.25, 2.0],
+        size: Vec3::splat(0.01),
+        spread: Vec3::splat(0.02),
+        vel: up * 0.5,
+        jitter: Vec3::splat(0.2),
+        life: 0.8,
+        ..Sparks::burst(When::Touched(t), nose)
+    });
     let mut head = sweep(
         &[at(0.0, 0.2, 0.06), at(0.0, 0.25, 0.085), at(0.0, 0.29, 0.105)],
         &[0.034, 0.026],
@@ -1101,11 +1228,11 @@ fn hatchling(lib: &mut Library, frame: &RoomFrame, foot: Vec3) {
         );
     }
     let head = lib.shape(head);
-    lib.moving(looking, head.at(foot, Quat::IDENTITY, kind::PLAIN, scales));
+    lib.moving(puffs, head.at(foot, Quat::IDENTITY, kind::PLAIN, scales));
     let eye = lib.shape(Mesh::sphere(12)).sized(Vec3::splat(0.022));
     for e in [-1.0f32, 1.0] {
         lib.moving(
-            looking,
+            puffs,
             eye.inst(
                 foot + at(e * 0.034, 0.338, 0.148),
                 facing,
@@ -1148,5 +1275,32 @@ fn hatchling(lib: &mut Library, frame: &RoomFrame, foot: Vec3) {
         );
         let w = lib.shape(w);
         lib.moving(fold, w.at(foot, Quat::IDENTITY, kind::PLAIN, [0.2, 0.5, 0.42, 1.0]));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::library::motion::{Now, pose};
+
+    /// The egg is there to tap until it hatches, and the hatchling there to stroke only
+    /// once it has.
+    #[test]
+    fn the_egg_and_the_hatchling_take_turns() {
+        let lib = Library::generate(Layout::Great, crate::game::SEED);
+        let named = |name: &str| {
+            let t = lib.touchables.iter().find(|t| t.name == name);
+            *t.unwrap_or_else(|| panic!("{name} to touch"))
+        };
+        let (egg, hatchling) = (named("The dragon's egg"), named("The hatchling"));
+        let room = Finish::Room(dept::BESTIARY);
+        let mut poses = Vec::new();
+        for (since, unhatched) in [(None, true), (Some(60.0), false)] {
+            let finished = move |f: Finish| (f == room).then_some(since).flatten();
+            pose(&lib.movers, &Now::at(100.0, &finished), &mut poses);
+            let there = |t: &Touchable| t.posed(&poses[t.rides.expect("it rides") as usize]).is_some();
+            assert_eq!(there(&egg), unhatched, "the egg, {since:?}");
+            assert_eq!(there(&hatchling), !unhatched, "the hatchling, {since:?}");
+        }
     }
 }
