@@ -58,8 +58,10 @@ const HAND_VISIBLE: usize = 8;
 const MOVERS_SEEN: f32 = 70.0;
 /// Shelving Aura by level: (radius in metres, books per second).
 const AURA_LEVELS: [(f32, f32); 4] = [(0.0, 0.0), (3.0, 2.0), (4.5, 4.0), (6.0, 8.0)];
-/// Sifting Touch by level: the largest scoop while seeking, in metres.
-const SIFT_RADIUS: [f32; 5] = [0.0, 0.9, 1.8, 2.7, 3.6];
+/// Sweeping Hands by level: how wide a held scoop's ring grows, in metres; while
+/// seeking, `SEEK_WIDER` times as wide, as it takes only some of the books in it.
+const SWEEP_RADIUS: [f32; 4] = [0.6, 1.2, 1.8, 2.4];
+const SEEK_WIDER: f32 = 1.5;
 /// Seconds a press on a pile may last and still take only the book pressed on.
 const TAP: f32 = 0.18;
 /// Seconds over which a held scoop's ring then grows to its largest.
@@ -132,6 +134,7 @@ pub enum Upg {
     Wayfinding,
     Lens,
     Sift,
+    Sweep,
     Broad,
     Fine,
     LongToss,
@@ -153,13 +156,14 @@ pub enum Upg {
 }
 
 /// Every skill, in the Grimoire's order within its tier.
-pub const UPGRADES: [Upg; 24] = [
+pub const UPGRADES: [Upg; 25] = [
     Upg::Signposts,
     Upg::Glow,
     Upg::SortSense,
     Upg::Wayfinding,
     Upg::Lens,
     Upg::Sift,
+    Upg::Sweep,
     Upg::Broad,
     Upg::Fine,
     Upg::LongToss,
@@ -218,7 +222,12 @@ pub fn upg_def(u: Upg) -> UpgDef {
         ),
         Upg::Sift => (
             "Sifting Touch",
-            "Press [seek] at a book to seek its kind: a held scoop then takes only those books, from any depth. Each level scoops wider.",
+            "Press [seek] at a book to seek its kind: a held scoop then takes only those books, from any depth.",
+            Tier::Moving,
+        ),
+        Upg::Sweep => (
+            "Sweeping Hands",
+            "A held scoop's ring grows wider, whether you seek or not.",
             Tier::Moving,
         ),
         Upg::Broad => (
@@ -307,7 +316,8 @@ pub fn upg_costs(layout: Layout, u: Upg) -> &'static [u64] {
             Upg::Signposts => &[8],
             Upg::Glow => &[10, 89, 370],
             Upg::Arms => &[20, 48, 130, 440],
-            Upg::Sift => &[26, 171],
+            Upg::Sift => &[26],
+            Upg::Sweep => &[171],
             Upg::Slippers => &[41, 1201],
             Upg::Glimpse => &[49, 241],
             Upg::Tidy => &[53],
@@ -332,7 +342,8 @@ pub fn upg_costs(layout: Layout, u: Upg) -> &'static [u64] {
             Upg::Signposts => &[11],
             Upg::Glow => &[20, 300, 980],
             Upg::Arms => &[38, 120, 520, 5100, 9000],
-            Upg::Sift => &[72, 1000, 9800, 11006],
+            Upg::Sift => &[72],
+            Upg::Sweep => &[1000, 9800, 11006],
             Upg::Slippers => &[82, 9801],
             Upg::Glimpse => &[150, 1900],
             Upg::Tidy => &[210],
@@ -616,6 +627,25 @@ struct SaveData {
     /// How many books the library has, for the save list (0 before it kept them).
     #[serde(default)]
     books: u32,
+}
+
+impl SaveData {
+    /// Sifting Touch's levels past the first widened the scoop while seeking; they
+    /// are Sweeping Hands' now, at the same prices, and widen every scoop. A save from
+    /// before keeps what it paid for, and the seeking ring it had (as it had it in use).
+    fn split_sift(&mut self) {
+        let n = self.levels.get("Sift").copied().unwrap_or(0);
+        if n <= 1 || self.levels.contains_key("Sweep") {
+            return;
+        }
+        self.levels.insert("Sift".into(), 1);
+        self.levels.insert("Sweep".into(), n - 1);
+        match self.in_use.remove("Sift") {
+            Some(0) => self.in_use.insert("Sift".into(), 0),
+            Some(l) => self.in_use.insert("Sweep".into(), l - 1),
+            None => None,
+        };
+    }
 }
 
 /// What the save list shows of a save, read without building its library.
@@ -1602,21 +1632,16 @@ impl Game {
         audio.play(Sfx::Tick, 0.3);
     }
 
-    /// The largest a scoop's ring grows: Sifting Touch's reach while seeking, else
-    /// wider the more the arms have room for.
-    fn scoop_max(&self) -> f32 {
-        let room = self.room_in_arms();
-        let plain = 0.35 + 0.05 * (room as f32).sqrt();
-        match self.sought() {
-            Some(_) => SIFT_RADIUS[self.level(Upg::Sift) as usize].max(plain),
-            None => plain,
-        }
+    /// The largest a scoop's ring grows, `seeking` or not (Sweeping Hands).
+    fn scoop_max(&self, seeking: bool) -> f32 {
+        let r = SWEEP_RADIUS[self.level(Upg::Sweep) as usize];
+        if seeking { r * SEEK_WIDER } else { r }
     }
 
     /// The ring of a scoop held past a tap.
     pub fn scoop_radius(&self, s: &Scoop) -> Option<f32> {
         let t = s.held - TAP;
-        (t >= 0.0).then(|| self.scoop_max() * (0.25 + 0.75 * (t / SCOOP_GROW).min(1.0)))
+        (t >= 0.0).then(|| self.scoop_max(self.sought().is_some()) * (0.25 + 0.75 * (t / SCOOP_GROW).min(1.0)))
     }
 
     /// Grow a held scoop, its ring following the aim across piles; on release take
@@ -2879,10 +2904,11 @@ impl Game {
         let Ok(bytes) = std::fs::read(&path) else {
             return false;
         };
-        let Ok(data) = serde_json::from_slice::<SaveData>(&bytes) else {
+        let Ok(mut data) = serde_json::from_slice::<SaveData>(&bytes) else {
             eprintln!("hushfold: save file unreadable, starting fresh");
             return false;
         };
+        data.split_sift();
         // Not one to start fresh over: this game is then never saved.
         if data.layout.is_some_and(|l| l != self.layout) {
             eprintln!("hushfold: {} is a save of another library; not opened", path.display());
@@ -4006,6 +4032,42 @@ mod tests {
         }
     }
 
+    /// A save from before Sweeping Hands loads with Sifting Touch's levels past the
+    /// first as Sweeping Hands' (same prices), and the seeking ring it had in use.
+    #[test]
+    fn sifting_touch_levels_load_as_sweeping_hands() {
+        let path = scratch("split-sift").join("1.json");
+        let mut g = saving_to(Layout::Great, &path);
+        g.save();
+        let mut data: serde_json::Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        data["levels"] = serde_json::json!({"Sift": 4, "Arms": 2});
+        data["in_use"] = serde_json::json!({"Sift": 2});
+        std::fs::write(&path, serde_json::to_vec(&data).unwrap()).unwrap();
+        let mut h = saving_to(Layout::Great, &path);
+        assert!(h.load());
+        assert_eq!((h.learned(Upg::Sift), h.level(Upg::Sift)), (1, 1));
+        assert_eq!((h.learned(Upg::Sweep), h.level(Upg::Sweep)), (3, 1));
+        assert_eq!(h.learned(Upg::Arms), 2);
+        // Sifting Touch II's ring, as it was in use.
+        assert!((h.scoop_max(true) - 1.8).abs() < 1e-5);
+        // Turned off, seeking stays off and the rest is Sweeping Hands' in full.
+        let mut old: SaveData = serde_json::from_value(serde_json::json!({
+            "seed": SEED, "lumens": 0, "earned": 0, "shelved": [], "held": [],
+            "player": [0.0, 0.0, 0.0, 0.0, 0.0], "play_time": 0.0,
+            "levels": {"Sift": 3}, "in_use": {"Sift": 0},
+        }))
+        .unwrap();
+        old.split_sift();
+        assert_eq!(old.levels, BTreeMap::from([("Sift".into(), 1), ("Sweep".into(), 2)]));
+        assert_eq!(old.in_use, BTreeMap::from([("Sift".into(), 0)]));
+        // Saved again, it stays as it is.
+        h.save();
+        let mut again = saving_to(Layout::Great, &path);
+        assert!(again.load());
+        assert_eq!((again.learned(Upg::Sift), again.learned(Upg::Sweep)), (1, 3));
+        let _ = std::fs::remove_dir_all(path.parent().unwrap());
+    }
+
     /// A Great Library save from before the upper floors were relaid (generation 4)
     /// carries on while the first floor is veiled in it, and starts fresh (kept aside)
     /// once it is open.
@@ -4384,7 +4446,8 @@ mod tests {
         g.toss(false, &mut audio);
         assert_eq!(g.held, vec![other]);
         // F at nothing seeks the active book's department, and the lens lights it.
-        g.upg[upg_index(Upg::Sift)] = 4;
+        g.upg[upg_index(Upg::Sift)] = 1;
+        g.upg[upg_index(Upg::Sweep)] = 3;
         g.upg[upg_index(Upg::Lens)] = 1;
         g.upg[upg_index(Upg::Arms)] = 4;
         g.aim = Aim::None;

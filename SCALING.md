@@ -275,7 +275,8 @@ both. The Grimoire groups them by what they act on.
     (*Broad Strokes*, Great only), series (*Fine Fingers*). Chose one selector
     for both verbs because the group is the level of the hierarchy you are
     working at, and it reads on the HUD.
-  - *Sifting Touch I–IV*: radius 0.9 / 1.8 / 2.7 / 3.6 m.
+  - *Sifting Touch I–IV*: radius 0.9 / 1.8 / 2.7 / 3.6 m. (2026-10-12: split; levels
+    II–IV are *Sweeping Hands I–III*, which widen every scoop; see DESIGN.md, Verbs.)
   - *Long Toss I–II*: harder throws (12 → 16 → 20 m/s) that scatter less.
   - *Lodestone Grasp*: as before (long reach, hold to keep gathering).
 - **Filing** (precise): *Deeper Arms I–IV*, *Swift Slippers I–II*, *Tidy Arms*,
@@ -372,7 +373,8 @@ What the playtest found:
 - **Tap** left on a loose book takes that book. **Hold** left: a ring grows on
   the pile round the aim point (it follows the aim while held), and releasing
   takes the top of the pile inside it, up to what the arms hold; the ring's
-  largest size is the old click's (grows with Deeper Arms). Left hold gathers,
+  largest size is the old click's (grows with Deeper Arms; since 2026-10-12,
+  Sweeping Hands sets it). Left hold gathers,
   right hold throws. Chose this over Ctrl-click for one book because the ring is
   seen, and it mirrors the toss.
 - **Seeking** (needs Sifting Touch): F at a loose book seeks its group at R's

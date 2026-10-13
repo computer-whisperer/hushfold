@@ -80,6 +80,7 @@ fn path_skills(path: &str) -> &'static [Upg] {
         ],
         "hands" => &[
             Upg::Sift,
+            Upg::Sweep,
             Upg::Broad,
             Upg::Fine,
             Upg::LongToss,
@@ -261,10 +262,10 @@ impl Bot {
             .filter(|c| c.0.is_finite())
             .collect();
         cells.sort_by(|a, b| a.0.total_cmp(&b.0));
-        let sift = SIFT_RADIUS[g.level(Upg::Sift) as usize];
-        if sift == 0.0 {
+        if g.level(Upg::Sift) == 0 {
             return cells.first().map(|&(_, lv, c)| (lv, c, None));
         }
+        let sift = g.scoop_max(true);
         let group = g.groups()[0];
         let mut best: Option<(f32, usize, Vec3, (Group, usize))> = None;
         for &(_, lv, c) in cells.iter().take(SHORTLIST) {
@@ -337,13 +338,12 @@ impl Bot {
                     let lib = &g.lib;
                     let keep = |b: u32| fileable[b as usize] && group.of(lib, b) == key;
                     let weigh = |b: u32| if lib.is_folio(b) { FOLIO } else { 1 };
-                    let sift = SIFT_RADIUS[g.level(Upg::Sift) as usize];
-                    g.loose.gather_weighed(lv, spot, sift, (room, weigh), keep)
+                    g.loose.gather_weighed(lv, spot, g.scoop_max(true), (room, weigh), keep)
                 }
                 None => {
                     let weigh = |b: u32| if g.lib.is_folio(b) { FOLIO } else { 1 };
-                    let r = 0.35 + 0.05 * (room as f32).sqrt();
-                    g.loose.gather_weighed(lv, spot, r, (room, weigh), |_| true)
+                    g.loose
+                        .gather_weighed(lv, spot, g.scoop_max(false), (room, weigh), |_| true)
                 }
             };
             if books.is_empty() {

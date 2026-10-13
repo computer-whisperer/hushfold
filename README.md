@@ -139,8 +139,9 @@ all back to use.
   compass points the way: in the book's room, then anywhere), Wayfinding (the
   way to the book's room), the Seeker's Lens (what you seek glows). Before them,
   read the signs, the letter ranges on the shelf edges and the titles.
-- **Moving**: Sifting Touch (seek a kind of book and scoop only it, wider with
-  each level), Broad Strokes and Fine Fingers (seek by department, by series),
+- **Moving**: Sifting Touch (seek a kind of book and scoop only it), Sweeping
+  Hands (every scoop reaches wider), Broad Strokes and Fine Fingers (seek by
+  department, by series),
   Long Toss, Homing Toss (a book you toss that lands in front of its own shelf,
   near its slot, slips into it), Lodestone Grasp (long reach).
 - **Filing**: Deeper Arms (6 → 96 books, 192 in the Great Library), Swift

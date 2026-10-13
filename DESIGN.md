@@ -466,7 +466,15 @@ semi-physics rather than rigid bodies (see SCALING.md for why):
   lay on it falls. Before Sifting Touch this is sorting by hand.
 - Hold on a pile: a ring grows round the aim point (following it across piles)
   for 0.4 s after a 0.18 s tap; release to take the topmost books inside it, up
-  to arm capacity. Its largest size grows with the room in the arms.
+  to arm capacity. Its largest size is Sweeping Hands' (0.6 m, then 1.2 / 1.8 /
+  2.4 m; half as wide again while seeking), and it grows to it in the same time
+  whatever the size. It grew with the room left in the arms until 2026-10-12, so
+  nothing named it, it shrank as the arms filled, and only seeking had a skill to
+  widen it (Sifting Touch's levels): the plain scoop, which runs short on thin
+  spill (from a typical patch of floor a full ring filled Deeper Arms V's 192
+  places one time in five), had no way to grow. Split then so each skill does
+  one thing for every scoop: Deeper Arms carries, Sweeping Hands widens,
+  Sifting Touch seeks.
 - Hold right mouse: charge a toss (the arc and landing ring show where it goes);
   release to throw every held book of the group sought, or if none is held the
   active book's group, as a stream. Left hold gathers, right hold throws.
@@ -480,7 +488,8 @@ semi-physics rather than rigid bodies (see SCALING.md for why):
   nothing while not seeking, seeks the active book's group). The shelf came after
   play: with a group's last books lost somewhere, none was about to aim at, so it
   could be neither sought nor found with Echo. While seeking, the scoop takes only the group sought, from any
-  depth, and grows to Sifting Touch's reach; the HUD names what is sought. Chose
+  depth, and its ring grows half as wide again as a plain one, as it takes only
+  some of what is in it; the HUD names what is sought. Chose
   one explicit filter after the first playtest: the lens lit the held book's
   group while sift took the aimed one's, so aiming a hair off sifted the
   neighbour's.
@@ -551,7 +560,7 @@ Sense I–II (compass and exact-slot pulse: in the book's room, then anywhere),
 Wayfinding (the compass points to the book's room), the Seeker's Lens. With none
 of these, a player reads: the signs in view, the letter ranges on shelf edges,
 the title the crosshair tip gives a run. Saves from before reading was earned
-keep the guide signs and the full glow they had free. Moving: Sifting Touch I–IV (seeking; the scoop's reach 0.9–3.6 m), Broad
+keep the guide signs and the full glow they had free. Moving: Sifting Touch (seeking), Sweeping Hands I–III (the scoop's ring, 0.6 → 2.4 m, seeking 0.9 → 3.6 m; the Hall has I; it was Sifting Touch II–IV at the same prices, and saves from before load it so), Broad
 Strokes and Fine Fingers (seek and toss by department, by series), Long Toss
 I–II (harder, tighter throws), Homing Toss I–II (a tossed book landing in front
 of its own shelf within 2 / 3.5 m of its slot, along the floor, with nothing in
