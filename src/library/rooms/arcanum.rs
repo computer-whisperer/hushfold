@@ -10,9 +10,9 @@
 //! as three rings, runes spread across the floor, and the grimoires slip their chains
 //! and fall open. Each of the ward's corner crystals kindles as its cases fill.
 //!
-//! Touched, a crystal spins up and rings a note of its own, the rune circle wakes and
-//! flares, and a chained grimoire strains at its chain (the ward quiets magic, not
-//! these).
+//! Touched, a crystal over the circle spins up and rings a note of its own, the circle
+//! wakes and flares, and a chained grimoire strains at its chain (the ward quiets
+//! magic, not these).
 
 use super::*;
 use crate::audio::Sfx;
@@ -37,10 +37,6 @@ const IRON: [f32; 4] = [0.16, 0.16, 0.18, 1.0];
 /// The ward's light, as its strands across the door are drawn (`game::rooms`).
 const STRAND: [f32; 4] = [0.62, 0.36, 1.0, 1.5];
 const PAGES: [f32; 4] = [0.72, 0.66, 0.53, 1.0];
-/// Each crystal's note, a step of the bell's scale, by its `k` (the ward's corners,
-/// the great crystal, the lesser): the great one deepest, the lesser higher the
-/// smaller they are.
-const NOTES: [usize; 9] = [1, 2, 3, 4, 0, 6, 7, 5, 8];
 
 pub(super) fn furnish(lib: &mut Library, frame: &RoomFrame, rng: &mut StdRng, titles: &mut HashSet<String>) {
     walls(lib, frame);
@@ -302,7 +298,8 @@ fn pillars(lib: &mut Library, f: &RoomFrame) {
             kind::STONE,
             [0.36, 0.34, 0.32],
         );
-        let gem = crystal(lib, f, Vec3::new(am, 4.05, om), 0.6, sa * so * 0.3, k, None);
+        // Out of reach over the pillars' heads, so not to be touched.
+        let gem = crystal(lib, f, Vec3::new(am, 4.05, om), (0.6, sa * so * 0.3), k, None, None);
         let corner = f.at(am, om, 0.0);
         let (cat, _) = (middles.iter())
             .min_by(|p, q| p.1.distance(corner).total_cmp(&q.1.distance(corner)))
@@ -319,16 +316,23 @@ fn pillars(lib: &mut Library, f: &RoomFrame) {
 
 /// A crystal `size` long floating at `p` (a, height, o), leaning by `lean`: a
 /// six-sided prism pointed at both ends, bobbing gently and turning slowly on its own
-/// axis (each in its own time, by `k`), riding `orbit` if given. Touched, or struck by
-/// a thrown book, it spins up and slows back to its own turn, brightening as it rings
-/// its note (`NOTES`). Returns the mover it floats on.
-fn crystal(lib: &mut Library, f: &RoomFrame, p: Vec3, size: f32, lean: f32, k: usize, orbit: Option<u32>) -> u32 {
+/// axis (each in its own time, by `k`), riding `orbit` if given. With a `note` (a step
+/// of the bell's scale), touched or struck by a thrown book it spins up and slows back
+/// to its own turn, brightening as it rings it. Returns the mover it floats on.
+fn crystal(
+    lib: &mut Library,
+    f: &RoomFrame,
+    p: Vec3,
+    (size, lean): (f32, f32),
+    k: usize,
+    orbit: Option<u32>,
+    note: Option<usize>,
+) -> u32 {
     let at = f.at(p.x, p.z, p.y);
     let tilt = f.turn() * Quat::from_rotation_z(lean) * Quat::from_rotation_y(lean * 2.0);
     let (r, tip) = (size * 0.15, size * 0.24);
     let gem = [(0.0, 0.0), (r, tip), (r, size - tip), (0.0, size)];
     let gem = lib.shape(Mesh::lathe(&gem.map(Vec2::from), 6));
-    let note = NOTES[k];
     let k = k as f32;
     let float = Motion::Bob {
         amp: 0.04 + 0.01 * (k % 3.0),
@@ -343,7 +347,8 @@ fn crystal(lib: &mut Library, f: &RoomFrame, p: Vec3, size: f32, lean: f32, k: u
     };
     let m = lib.mover(at, turn, 0.0, Some(bob));
     lib.moving(m, gem.inst(at, tilt, kind::CRYSTAL, CRYSTAL_RGBA));
-    let name = if orbit.is_none() && size > 1.0 {
+    let Some(note) = note else { return bob };
+    let name = if orbit.is_none() {
         "The great crystal"
     } else {
         "A floating crystal"
@@ -359,6 +364,10 @@ fn crystal(lib: &mut Library, f: &RoomFrame, p: Vec3, size: f32, lean: f32, k: u
     lib.reacting(m, Reacts::new(t, spun));
     lib.reacting(bob, Reacts::new(t, Kick::Flares { glow: 1.8, secs: 3.0 }));
     lib.cue(Cue::new(When::Touched(t), Sfx::Bell, at, 0.4).pitched(Pitch::Step(note)));
+    if orbit.is_some() {
+        // Sparks stay where they start, and it has gone round from there.
+        return bob;
+    }
     lib.sparks(Sparks {
         rgba: [0.7, 0.45, 1.0, 2.5],
         size: Vec3::splat(0.015),
@@ -394,31 +403,25 @@ fn crystals(lib: &mut Library, f: &RoomFrame) {
     let dais = lib.shape(Mesh::lathe(&dais.map(Vec2::from), 48));
     let middle = f.at(0.0, WARD, 0.0);
     lib.decor(dais.at(middle, Quat::IDENTITY, kind::STONE, stone));
-    crystal(lib, f, Vec3::new(0.0, 3.3, WARD), 1.1, 0.08, 4, None);
+    // Each rings its own note, the great one deepest, the lesser higher the smaller.
+    crystal(lib, f, Vec3::new(0.0, 3.3, WARD), (1.1, 0.08), 4, None, Some(0));
     let circling = Motion::Spin {
         axis: Vec3::Y,
         rate: TAU / 150.0,
     };
     let orbit = lib.mover(middle, circling, 0.0, None);
-    for (k, (r, y, size)) in [
-        (1.5f32, 2.75f32, 0.45f32),
-        (1.3, 3.7, 0.4),
-        (1.7, 3.1, 0.5),
-        (1.2, 2.6, 0.35),
+    for (k, (r, y, size, note)) in [
+        (1.5f32, 2.75f32, 0.45f32, 4),
+        (1.3, 3.7, 0.4, 5),
+        (1.7, 3.1, 0.5, 2),
+        (1.2, 2.6, 0.35, 7),
     ]
     .into_iter()
     .enumerate()
     {
         let t = k as f32 / 4.0 * TAU + 0.4;
-        crystal(
-            lib,
-            f,
-            Vec3::new(libm::cosf(t) * r, y, WARD + libm::sinf(t) * r),
-            size,
-            0.25 + k as f32 * 0.2,
-            5 + k,
-            Some(orbit),
-        );
+        let p = Vec3::new(libm::cosf(t) * r, y, WARD + libm::sinf(t) * r);
+        crystal(lib, f, p, (size, 0.25 + k as f32 * 0.2), 5 + k, Some(orbit), Some(note));
     }
 }
 

@@ -1132,7 +1132,7 @@ fn cranes(lib: &mut Library, f: &RoomFrame, rings: [u32; 2]) {
         let period = TAU * libm::sqrtf((hook.y - bird.at.y) / 9.8);
         let swing = Kick::Ring {
             axis: Quat::from_rotation_y(k * 2.1) * Vec3::X,
-            amp: 0.14,
+            amp: 0.18,
             period,
             secs: 7.0,
         };
