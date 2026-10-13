@@ -416,7 +416,8 @@ generation tests pin it as they pin the rest.
   with a name and a verb for the crosshair's tip ("A library ladder · Left click push
   it"; one that turns over between two states has a second verb, "put it out" / "light
   it"). A click touches it; so can a thrown book passing through it (`struck`, at most
-  every quarter second) or walking near it (`brushed`, once a visit).
+  every quarter second, and once a book however long it passes through: a book along
+  the Bestiary's dragon struck it five times a second) or walking near it (`brushed`, once a visit).
 - **The aim**: the nearest of a loose book, a posted familiar or a touchable takes it.
   A series' run on a shelf behind a touchable keeps the aim only while you carry a
   book of that series, so filing is never blocked; otherwise a click on the ladder in
@@ -486,6 +487,18 @@ against a brief: one to three toys a room from its own character, warm and calm.
   red stone, touched or struck by a thrown book, spins up, flares and chimes a step up a
   phrase. Each bench's bubbling flask, tapped, rings, brightens, and boils up bubbles of light
   and a puff of steam.
+- **The Herbarium.** The moonflowers glow up as you come near, the bed's light with them.
+  Clicked, a moonflower nods on its stem and chimes its own note of the scale, rising left to
+  right as you face the bed from the door, its bloom flaring and shedding pollen; the blooms
+  that rise with the room's finish play too. A thrown book striking a string of drying herbs,
+  or a click from under it, swings the bunches with a rustle, each at its own length's pace,
+  and a few petals drift down. Tapped, the bell glass rings and shivers, and the seedling under
+  it stirs as dew glints rise.
+- **The Bestiary.** Tapping the egg rocks it in its nest with a soft knock; a moment later
+  something inside knocks back, and it rocks the other way and warms with the nest's light. A
+  thrown book striking the old dragon swings it on its chains with a creak, a struck wing
+  lifting first. Once hatched, the hatchling looks toward you as you come near, and stroked, it
+  lifts its snout and puffs smoke and a few embers.
 - **The Map Room.** The great globe spins round its tilted axis, its seas brightening, and
   slows by friction to its own pace. The model ship rolls on its swell and rights itself,
   creaking, when touched or struck by a thrown book, and still does as it sails round the
@@ -525,7 +538,8 @@ against a brief: one to three toys a room from its own character, warm and calm.
   swishing its tail, and the chair it sleeps in is no longer to be sat in.
 
 ### Wanted next (touches)
-- **Kit:** sparks and sounds that follow a mover (rain under a bobbing cloud, a ship's creak as
+- **Kit:** a kick that builds with each touch (an egg warmer each time, a seedling growing a
+  leaf); sparks and sounds that follow a mover (rain under a bobbing cloud, a ship's creak as
   it sails); a kick that holds a mover's own motion still a while (the knitting, the quill, the
   telescope while looked through); a touchable only brushed, never aimed at; a phrase of given
   steps (`Pitch::Phrase`) so a harp plays a tune; an owl that looks about while unwatched; a

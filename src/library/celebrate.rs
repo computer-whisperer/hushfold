@@ -247,7 +247,6 @@ impl Cue {
         Cue { delay, ..self }
     }
 
-    #[allow(dead_code)] // TEMP (round 14), as `touch`.
     pub fn pitched(self, pitch: Pitch) -> Cue {
         Cue { pitch, ..self }
     }
@@ -256,7 +255,6 @@ impl Cue {
 /// Which of a sound's variants a cue plays. A tonal sound's (`Sfx::Pluck`,
 /// `Sfx::Bell`, `Sfx::Chime`) are the steps of a pentatonic scale, in the music's key.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[allow(dead_code)] // TEMP (round 14), as `touch`.
 pub enum Pitch {
     /// Any, at random.
     Plain,

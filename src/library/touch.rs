@@ -185,10 +185,6 @@ impl Touches {
         self.times.len() as u32
     }
 
-    pub fn latest(&self) -> Option<f64> {
-        self.times.last().copied()
-    }
-
     /// When each touch made by `t` was, earliest first.
     pub fn by(&self, t: f64) -> &[f64] {
         &self.times[..self.times.partition_point(|&k| k <= t)]

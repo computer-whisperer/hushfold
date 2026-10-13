@@ -21,8 +21,10 @@ pub(super) struct Touched {
     pub of: Vec<Touches>,
     /// Whether the player is within a brushed one's reach (it touches on coming in).
     near: Vec<bool>,
-    /// When a thrown book last struck each.
+    /// When a thrown book last struck each, and the books in flight inside each (a
+    /// book strikes as it comes in, once however long it is passing through).
     struck: Vec<f64>,
+    inside: Vec<Vec<u32>>,
     /// Whether where the player stands has been read once: brushed things they
     /// start a session beside are not touched by their arriving.
     begun: bool,
@@ -34,6 +36,7 @@ impl Touched {
             of: vec![Touches::default(); n],
             near: vec![false; n],
             struck: vec![f64::NEG_INFINITY; n],
+            inside: vec![Vec::new(); n],
             begun: false,
         }
     }
@@ -148,7 +151,7 @@ impl Game {
     pub(super) fn update_touches(&mut self, dt: f32, input: &Input, playing: bool) {
         let clock = self.clock;
         let begun = std::mem::replace(&mut self.touched.begun, true);
-        let flying: Vec<Vec3> = self.loose.airborne().map(|(_, p)| p).collect();
+        let flying: Vec<(u32, Vec3)> = self.loose.airborne().collect();
         let feet = self.player.pos;
         for i in 0..self.lib.touchables.len() {
             let r = &self.lib.touchables[i];
@@ -156,9 +159,15 @@ impl Game {
                 continue;
             }
             let Some(t) = self.touchable(i) else { continue };
-            if t.struck && clock - self.touched.struck[i] >= STRIKE_GAP && flying.iter().any(|&p| t.holds(p, 0.08)) {
-                self.touched.struck[i] = clock;
-                self.touched.of[i].touch(clock);
+            if t.struck {
+                let inside = &mut self.touched.inside[i];
+                let was = std::mem::take(inside);
+                inside.extend(flying.iter().filter(|&&(_, p)| t.holds(p, 0.08)).map(|&(b, _)| b));
+                let came_in = inside.iter().any(|b| !was.contains(b));
+                if came_in && clock - self.touched.struck[i] >= STRIKE_GAP {
+                    self.touched.struck[i] = clock;
+                    self.touched.of[i].touch(clock);
+                }
             }
             if let Some(r) = t.brush {
                 let level = (t.at.y - feet.y) > -0.5 && (t.at.y - feet.y) < 3.0;
@@ -519,6 +528,22 @@ mod tests {
         run(&mut g, 1.0, &Input::default());
         assert_eq!(g.touches(gong).count(), 1);
         assert_eq!(g.touches(mat).count(), 0);
+        // Along a long thing (a dragon's spine), a book passing through strikes it once.
+        let spine = g.lib.touchable(
+            Touchable::new(
+                "A spine",
+                "",
+                feet + ahead * 4.0 + Vec3::Y * 1.5,
+                Vec3::new(8.0, 3.0, 8.0),
+            )
+            .struck(),
+        );
+        g.touched = Touched::new(g.lib.touchables.len());
+        g.loose.take(&[b]);
+        g.loose
+            .throw(b, feet + Vec3::Y * 1.55, ahead * 9.0, Quat::IDENTITY, Vec3::ZERO, 0.0);
+        run(&mut g, 1.5, &Input::default());
+        assert_eq!(g.touches(spine).count(), 1, "once on the way through");
         let stand = |g: &mut Game, from_mat: f32| {
             g.player.pos = feet + ahead * (1.5 - from_mat);
             run(g, 0.2, &Input::default());

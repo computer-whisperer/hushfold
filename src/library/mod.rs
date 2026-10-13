@@ -10,8 +10,6 @@ mod hall;
 mod kit;
 pub mod motion;
 mod rooms;
-// TEMP (round 14): the kit is used by the rooms as their agents fill them in.
-#[allow(dead_code)]
 pub mod touch;
 mod upstairs;
 
