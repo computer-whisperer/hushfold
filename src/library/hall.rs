@@ -735,7 +735,7 @@ impl Library {
             m.at(Vec3::new(0.0, (foot + tie) * 0.5, 0.22)),
             Vec3::new(3.3, tie - foot + 0.1, 0.44),
         );
-        let t = self.touchable(t.struck().brushed(2.2).reach(4.5));
+        let t = self.touchable(t.turned(m.rot(0.0)).struck().brushed(2.2).reach(4.5));
         self.cue(Cue::new(
             When::Touched(t),
             Sfx::Puff,
@@ -929,22 +929,23 @@ impl Library {
         let sway = (0.0045, r.gen_range(7.5..9.0), r.gen_range(80.0..110.0));
         let mut mover = stir(self, m.at(rod_at), m.right(), sway, r.gen_range(0.0..100.0));
         // Struck by a book or touched, its foot lifts off the wall and it swings back
-        // to rest; brushed past below it, it stirs a little. (A box of its own for the
-        // brush, under it: one is brushed only within three metres of the feet.)
+        // to rest; brushed past below it, it stirs a little. (The brush has a box of
+        // its own at the foot, out of the aim's reach: a box is brushed only while its
+        // middle is less than three metres over the feet.)
         let t = Touchable::new(
             "A tapestry",
             "stir it",
             m.at(Vec3::new(0.0, mid, 0.15)),
             Vec3::new(w, h, 0.3),
         );
-        let struck = self.touchable(t.struck().reach(5.0));
+        let struck = self.touchable(t.turned(m.rot(0.0)).struck().reach(5.0));
         let foot = Touchable::new(
             "A tapestry",
             "stir it",
             m.at(Vec3::new(0.0, mid - h * 0.5, 0.15)),
             Vec3::new(w, 0.2, 0.3),
         );
-        let brushed = self.touchable(foot.reach(0.0).brushed(2.0));
+        let brushed = self.touchable(foot.turned(m.rot(0.0)).reach(0.0).brushed(2.0));
         for (t, amp) in [(struck, 0.07), (brushed, 0.035)] {
             let rings = self.mover(m.at(rod_at), Motion::Still, 0.0, Some(mover));
             let lifts = Kick::Ring {
