@@ -9,10 +9,15 @@
 //! wind rose's ring of points lights round from the north, and the jar's lid tips open
 //! to let fair-weather clouds rise out to drift under the skylight. Over each
 //! category's sign a pennant unfurls as it is finished, streaming in the draught.
+//!
+//! Touched, the weather answers: the cloud darkens and showers in its jar, the chimes
+//! ring when a hand or a thrown book strikes them (the draught carrying books makes
+//! that a little game), the anemometer whirls and snow falls in the snowflake's bell.
 
 use super::hearth_library::{hurricane_lamp, turned_leg};
 use super::*;
 use crate::audio::Sfx;
+use crate::library::touch::{Kick, Reacts, Touchable};
 use std::f32::consts::{FRAC_PI_2, PI};
 
 /// The rows of cases down the room: how far either side of the middle, and where
@@ -731,6 +736,30 @@ fn cloud_jar(lib: &mut Library, frame: &RoomFrame, a: f32, o: f32) {
         fork.at(Vec3::ZERO, Quat::IDENTITY, kind::EMISSIVE, [0.85, 0.9, 1.0, 6.0]),
     );
     lib.light_riding(m, cloud, 3.5, [0.7, 0.8, 1.0], 0.7, LightKind::Flicker);
+    // Tapped, the cloud darkens a moment, its light sinking, and showers in the jar.
+    let tap = Touchable::new(
+        "A cloud in a jar",
+        "tap the glass",
+        base + Vec3::Y * 0.42,
+        Vec3::new(2.0 * r + 0.04, h + 0.22, 2.0 * r + 0.04),
+    );
+    let t = lib.touchable(tap);
+    lib.reacting(m, Reacts::new(t, Kick::Flares { glow: 0.2, secs: 3.5 }));
+    lib.sparks(Sparks {
+        delay: 0.2,
+        lasts: Some(2.0),
+        spread: Vec3::new(0.11, 0.01, 0.11),
+        rate: 70.0,
+        vel: Vec3::Y * -0.55,
+        jitter: Vec3::new(0.0, 0.08, 0.0),
+        lift: -1.0,
+        drag: 0.0,
+        life: 0.3,
+        rgba: [0.65, 0.8, 1.0, 2.0],
+        size: Vec3::new(0.005, 0.05, 0.005),
+        ..Sparks::burst(When::Touched(t), cloud - Vec3::Y * 0.1)
+    });
+    lib.cue(Cue::new(When::Touched(t), Sfx::Puff, cloud, 0.3));
 }
 
 /// The `k`th fair-weather cloud let out of the jar at `mouth` once the room is in order:
@@ -964,6 +993,20 @@ fn instrument_table(lib: &mut Library, frame: &RoomFrame, a: f32, o: f32) {
         0.0,
         None,
     );
+    // Spun by hand, it whirls the way the wind turns it and runs down.
+    let t = lib.touchable(Touchable::new(
+        "An anemometer",
+        "spin it",
+        hub,
+        Vec3::new(0.56, 0.16, 0.56),
+    ));
+    let whirl = Kick::Spin {
+        axis: -Vec3::Y,
+        angle: 9.0 * PI,
+        secs: 7.0,
+    };
+    lib.reacting(spin, Reacts::new(t, whirl));
+    lib.cue(Cue::new(When::Touched(t), Sfx::Whirr, hub, 0.4));
     let cap = lib.shape(Mesh::dome(16));
     lib.moving(
         spin,
@@ -1089,6 +1132,34 @@ fn instrument_table(lib: &mut Library, frame: &RoomFrame, a: f32, o: f32) {
         kind::CRYSTAL,
         [0.7, 0.85, 1.0, 0.1],
     ));
+    // Its glass tapped, it rings, the flake turns a while and snow falls in the bell.
+    let t = lib.touchable(Touchable::new(
+        "A snowflake under glass",
+        "tap the glass",
+        on(-0.15, 0.55, 0.23),
+        Vec3::new(0.22, 0.42, 0.22),
+    ));
+    let twirl = Kick::Spin {
+        axis: Vec3::Y,
+        angle: 2.0 * PI,
+        secs: 6.0,
+    };
+    lib.reacting(turning, Reacts::new(t, twirl));
+    lib.sparks(Sparks {
+        lasts: Some(1.2),
+        spread: Vec3::new(0.055, 0.02, 0.055),
+        rate: 30.0,
+        vel: Vec3::Y * -0.1,
+        jitter: Vec3::new(0.015, 0.02, 0.015),
+        lift: 0.0,
+        drag: 0.0,
+        wander: 0.03,
+        life: 2.6,
+        rgba: [0.85, 0.92, 1.0, 1.8],
+        size: Vec3::splat(0.011),
+        ..Sparks::burst(When::Touched(t), on(-0.15, 0.55, 0.33))
+    });
+    lib.cue(Cue::new(When::Touched(t), Sfx::Bell, flake, 0.3).pitched(Pitch::Step(10)));
     // A lamp at the far end.
     let lamp = on(0.2, 1.0, 0.0);
     hurricane_lamp(lib, lamp);
@@ -1102,12 +1173,35 @@ fn wind_chime(lib: &mut Library, frame: &RoomFrame, a: f32, o: f32, k: f32) {
     let h = RoomFrame::HEIGHT;
     let disc = 3.55;
     let top = frame.at(a, o, h);
+    // Struck, by a hand or a thrown book: the whole swings, the clapper knocks about and
+    // the tubes jangle one after another, two notes ring out, and it all dies away.
+    let t = lib.touchable(
+        Touchable::new(
+            "Wind chimes",
+            "ring them",
+            frame.at(a, o, disc - 0.42),
+            Vec3::new(0.46, 0.94, 0.46),
+        )
+        .struck(),
+    );
+    for (delay, volume) in [(0.0, 0.35), (0.3, 0.25)] {
+        let ring = Cue::new(When::Touched(t), Sfx::Bell, frame.at(a, o, disc - 0.3), volume);
+        lib.cue(ring.after(delay));
+    }
+    let sway_axis = Quat::from_rotation_y(k * 1.3) * Vec3::X;
     let sway = Motion::Swing {
-        axis: Quat::from_rotation_y(k * 1.3) * Vec3::X,
+        axis: sway_axis,
         amp: 0.02,
         period: 6.0 + k,
     };
     let whole = lib.mover(top, sway, k * 2.0, None);
+    let knocked = Kick::Ring {
+        axis: sway_axis,
+        amp: 0.05,
+        period: 2.4,
+        secs: 5.0,
+    };
+    lib.reacting(whole, Reacts::new(t, knocked));
     let cord = [0.2, 0.18, 0.15, 1.0];
     let string = lib.pole_inst(frame.at(a, o, disc), top, 0.008, kind::PLAIN, cord);
     lib.moving(whole, string);
@@ -1126,12 +1220,20 @@ fn wind_chime(lib: &mut Library, frame: &RoomFrame, a: f32, o: f32, k: f32) {
         let th = 0.4 + j as f32 * TAU / 6.0;
         let hang = frame.at(a + 0.13 * libm::cosf(th), o + 0.13 * libm::sinf(th), disc - 0.015);
         let len = 0.35 + 0.07 * j as f32;
+        let stir_axis = Vec3::Y.cross(hang - frame.at(a, o, disc)).normalize();
         let stir = Motion::Swing {
-            axis: Vec3::Y.cross(hang - frame.at(a, o, disc)).normalize(),
+            axis: stir_axis,
             amp: 0.05,
             period: 2.2 + 0.25 * j as f32,
         };
         let m = lib.mover(hang, stir, j as f32 * 0.7 + k, Some(whole));
+        let jangle = Kick::Ring {
+            axis: stir_axis,
+            amp: 0.1,
+            period: 0.9 + 0.06 * j as f32,
+            secs: 3.0,
+        };
+        lib.reacting(m, Reacts::new(t, jangle).after(0.06 * j as f32));
         lib.moving(
             m,
             tube.sized(Vec3::new(0.03, len, 0.03)).inst(
@@ -1143,13 +1245,21 @@ fn wind_chime(lib: &mut Library, frame: &RoomFrame, a: f32, o: f32, k: f32) {
         );
     }
     // The clapper and the sail under it, on a cord through the disc.
+    let swing_axis = Quat::from_rotation_y(k * 1.3 + 0.8) * Vec3::X;
     let swing = Motion::Swing {
-        axis: Quat::from_rotation_y(k * 1.3 + 0.8) * Vec3::X,
+        axis: swing_axis,
         amp: 0.06,
         period: 3.1,
     };
     let below = frame.at(a, o, disc - 0.015);
     let m = lib.mover(below, swing, k, Some(whole));
+    let knock = Kick::Ring {
+        axis: swing_axis,
+        amp: 0.16,
+        period: 1.7,
+        secs: 4.0,
+    };
+    lib.reacting(m, Reacts::new(t, knock));
     let thread = lib.pole_inst(below, below - Vec3::Y * 0.7, 0.005, kind::PLAIN, cord);
     lib.moving(m, thread);
     lib.moving(
@@ -1316,6 +1426,20 @@ fn ceiling(lib: &mut Library, frame: &RoomFrame) {
 mod tests {
     use super::*;
     use crate::library::motion::{Now, Since, pose_of};
+
+    /// The game reads the vane's pose for the draught, so it turns with the wind alone:
+    /// nothing touched or heeded moves it, or what it rides.
+    #[test]
+    fn the_vane_turns_with_the_wind_alone() {
+        let lib = Library::generate(Layout::Great, crate::game::SEED);
+        let (vane, _) = lib.vane.expect("the Weatherhouse has its vane");
+        let mut m = Some(vane);
+        while let Some(i) = m {
+            let mover = &lib.movers[i as usize];
+            assert!(mover.reacts.is_none() && mover.heeds.is_none(), "mover {i}");
+            m = mover.rides;
+        }
+    }
 
     /// The pennants fly away from where the vane points, whichever way the wind has gone
     /// round: downwind, as the draught blows.
