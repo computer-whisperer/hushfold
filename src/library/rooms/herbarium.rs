@@ -6,9 +6,14 @@
 //!
 //! Each side of a row finished, ivy hangs in festoons along its cornice. The room
 //! finished, the garden comes into bloom (`in_bloom`).
+//!
+//! To touch: the moonflowers glow up as you come near, and a click on one chimes its
+//! note as it nods; the drying herbs swing and shed petals when a thrown book strikes
+//! them; the bell glass rings when tapped and its seedling stirs.
 
 use super::*;
 use crate::audio::Sfx;
+use crate::library::touch::{Heeds, Kick, Reacts, Touchable};
 use std::f32::consts::{FRAC_PI_2, PI};
 
 /// Where the rows stand (a), and where they start (o).
@@ -89,22 +94,22 @@ impl Kit {
 /// A spray of leaves `s` across rising from `c`: two cut-out sprays crossed, each
 /// leaning a little its own way.
 fn spray(lib: &mut Library, c: Vec3, s: f32, rgb: [f32; 3], rng: &mut StdRng) {
+    for leaves in sprays(c, s, rgb, rng) {
+        lib.decor(leaves);
+    }
+}
+
+/// The two crossed sprays of `spray`, to lay down as they are wanted.
+fn sprays(c: Vec3, s: f32, rgb: [f32; 3], rng: &mut StdRng) -> [Inst; 2] {
     let yaw = rng.gen_range(0.0..PI);
-    for k in 0..2 {
+    [0, 1].map(|k| {
         let lean = rng.gen_range(-0.2..0.2f32);
         let rot = Quat::from_rotation_y(yaw + k as f32 * FRAC_PI_2) * Quat::from_rotation_z(lean);
         let shade = rng.gen_range(0.85..1.1f32);
         let rgba = [rgb[0] * shade, rgb[1] * shade, rgb[2] * shade, 1.0];
         let size = Vec3::new(s, s * rng.gen_range(0.9..1.2f32), 0.004);
-        lib.decor(Inst::new(
-            c + rot * Vec3::Y * (size.y * 0.5),
-            rot,
-            size,
-            kind::FRET,
-            rgba,
-            0,
-        ));
-    }
+        Inst::new(c + rot * Vec3::Y * (size.y * 0.5), rot, size, kind::FRET, rgba, 0)
+    })
 }
 
 /// A clay pot standing on `foot`, `w` across, with a plant in it; perhaps flowering.
@@ -510,17 +515,32 @@ fn moonflowers(lib: &mut Library, frame: &RoomFrame, kit: &Kit, rng: &mut StdRng
         spray(lib, p, rng.gen_range(0.35..0.6f32), GREENS[k % 3], rng);
         if k % 3 != 2 {
             let h = rng.gen_range(0.45..0.8f32);
-            moonflower(lib, kit, bloom, p, h, rng);
+            moonflower(lib, kit, bloom, p, h, note(frame, p), rng);
         }
     }
-    lib.light(frame.at(a, o, 1.3), 4.5, [0.7, 0.85, 1.0], 0.7, LightKind::Static);
+    // The bed's light swells as you come near, as its flowers do.
+    let heart = frame.at(a, o, 1.3);
+    let lamp = lib.mover(heart, Motion::Still, 0.0, None);
+    lib.heeding(lamp, Heeds::Glows { glow: 1.5, range: 4.0 });
+    lib.light_riding(lamp, heart, 4.5, [0.7, 0.85, 1.0], 0.7, LightKind::Static);
+}
+
+/// The step of the scale a moonflower at `p` in the bed chimes: rising from left to
+/// right as you face the bed from the door, in the scale's upper reaches.
+fn note(frame: &RoomFrame, p: Vec3) -> usize {
+    let (a, o) = BED;
+    let x = (p - frame.at(a, o, 0.0)).dot(frame.across()).clamp(-1.0, 1.0);
+    3 + libm::roundf((x + 1.0) * 3.5) as usize
 }
 
 /// A moonflower on its stem `h` tall from `p`, stirring as if in a breeze: its mover.
-fn moonflower(lib: &mut Library, kit: &Kit, bloom: Shape, p: Vec3, h: f32, rng: &mut StdRng) -> u32 {
-    let t = rng.gen_range(0.0..TAU);
+/// It glows the brighter the nearer you are; clicked, it nods on its stem, chiming
+/// step `note` of the scale, and its bloom flares and sheds a few glints of pollen.
+fn moonflower(lib: &mut Library, kit: &Kit, bloom: Shape, p: Vec3, h: f32, note: usize, rng: &mut StdRng) -> u32 {
+    let turn = rng.gen_range(0.0..TAU);
+    let axis = Vec3::new(libm::cosf(turn), 0.0, libm::sinf(turn));
     let sway = Motion::Swing {
-        axis: Vec3::new(libm::cosf(t), 0.0, libm::sinf(t)),
+        axis,
         amp: 0.05,
         period: rng.gen_range(5.0..8.0),
     };
@@ -533,7 +553,34 @@ fn moonflower(lib: &mut Library, kit: &Kit, bloom: Shape, p: Vec3, h: f32, rng: 
     );
     let rot = Quat::from_rotation_y(rng.gen_range(0.0..TAU)) * Quat::from_rotation_x(0.35);
     let flower = bloom.sized(Vec3::new(0.15, 0.1, 0.15));
-    lib.moving(m, flower.at(p + up * h, rot, kind::CRYSTAL, MOONFLOWER));
+    let top = p + up * h;
+    let head = lib.mover(top, Motion::Still, 0.0, Some(m));
+    lib.moving(head, flower.at(top, rot, kind::CRYSTAL, MOONFLOWER));
+    let aimed = Touchable::new("A moonflower", "brush it", top + up * 0.05, Vec3::new(0.2, 0.16, 0.2));
+    let t = lib.touchable(aimed.riding(head));
+    let nods = Kick::Ring {
+        axis,
+        amp: 0.12,
+        period: 1.2,
+        secs: 3.0,
+    };
+    lib.reacting(m, Reacts::new(t, nods));
+    lib.reacting(head, Reacts::new(t, Kick::Flares { glow: 1.8, secs: 2.0 }));
+    lib.heeding(m, Heeds::Glows { glow: 1.5, range: 3.0 });
+    lib.cue(Cue::new(When::Touched(t), Sfx::Bell, top, 0.3).pitched(Pitch::Step(note)));
+    lib.sparks(Sparks {
+        lasts: Some(0.35),
+        rate: 24.0,
+        rgba: [0.85, 0.95, 1.4, 2.2],
+        size: Vec3::splat(0.014),
+        spread: Vec3::splat(0.04),
+        vel: up * 0.25,
+        jitter: Vec3::new(0.12, 0.08, 0.12),
+        lift: 0.05,
+        drag: 1.2,
+        life: 1.6,
+        ..Sparks::burst(When::Touched(t), top + up * 0.07)
+    });
     m
 }
 
@@ -753,11 +800,16 @@ fn potting_bench(lib: &mut Library, frame: &RoomFrame, kit: &Kit, rng: &mut StdR
         .collect();
     let handle = lib.shape(Mesh::sweep(&handle, &[0.012], &round, true));
     lib.decor(handle.at(can, Quat::IDENTITY, kind::METAL, tin));
-    // A seedling in a saucer under a bell glass.
+    // A seedling in a saucer under a bell glass. Tapped, the glass rings and shivers,
+    // and the seedling stirs as a few glints of dew rise round it.
     let cloche = frame.at(a1 - 0.35, o0 + 0.38, top);
     let saucer = kit.disc.sized(Vec3::new(0.2, 0.015, 0.2));
     lib.decor(saucer.inst(cloche + up * 0.0075, Quat::IDENTITY, kind::PLAIN, TERRACOTTA));
-    spray(lib, cloche + up * 0.015, 0.14, GREENS[1], rng);
+    let soil = cloche + up * 0.015;
+    let seedling = lib.mover(soil, Motion::Still, 0.0, None);
+    for leaves in sprays(soil, 0.14, GREENS[1], rng) {
+        lib.moving(seedling, leaves);
+    }
     let bell = [
         (0.1, 0.0),
         (0.1, 0.13),
@@ -769,7 +821,47 @@ fn potting_bench(lib: &mut Library, frame: &RoomFrame, kit: &Kit, rng: &mut StdR
         (0.0, 0.27),
     ];
     let bell = lib.shape(Mesh::lathe(&bell.map(Vec2::from), 32));
-    lib.translucent(bell.at(cloche, Quat::IDENTITY, kind::CLEAR, [0.8, 0.9, 1.0, 0.08]));
+    let glass = lib.mover(cloche, Motion::Still, 0.0, None);
+    lib.moving(
+        glass,
+        bell.at(cloche, Quat::IDENTITY, kind::CLEAR, [0.8, 0.9, 1.0, 0.08]),
+    );
+    let tapped = Touchable::new(
+        "A bell glass",
+        "tap it",
+        cloche + up * 0.135,
+        Vec3::new(0.22, 0.28, 0.22),
+    );
+    let t = lib.touchable(tapped);
+    let shivers = Kick::Ring {
+        axis: frame.out(),
+        amp: 0.02,
+        period: 0.3,
+        secs: 0.8,
+    };
+    lib.reacting(glass, Reacts::new(t, shivers));
+    let stirs = Kick::Ring {
+        axis: frame.across(),
+        amp: 0.18,
+        period: 0.9,
+        secs: 2.5,
+    };
+    lib.reacting(seedling, Reacts::new(t, stirs).after(0.12));
+    lib.cue(Cue::new(When::Touched(t), Sfx::Bell, cloche + up * 0.2, 0.3).pitched(Pitch::Step(9)));
+    lib.sparks(Sparks {
+        delay: 0.15,
+        lasts: Some(0.6),
+        rate: 20.0,
+        rgba: [0.8, 1.3, 0.8, 1.8],
+        size: Vec3::splat(0.01),
+        spread: Vec3::new(0.05, 0.03, 0.05),
+        vel: up * 0.06,
+        jitter: Vec3::splat(0.03),
+        lift: 0.03,
+        drag: 2.0,
+        life: 1.6,
+        ..Sparks::burst(When::Touched(t), cloche + up * 0.08)
+    });
     // A sack of soil slumped under the bench.
     let sack = frame.at(a1 - 0.6, o0 + 0.35, 0.0);
     let rot = Quat::from_rotation_y(0.3) * Quat::from_rotation_z(0.15);
@@ -784,7 +876,8 @@ fn potting_bench(lib: &mut Library, frame: &RoomFrame, kit: &Kit, rng: &mut StdR
 }
 
 /// Herbs hung to dry from the beams over the garden: bunches on twine, each stirring
-/// on its string in its own time.
+/// on its string in its own time. A thrown book striking a beam's string of them, or
+/// a touch from under it, swings them, rustling, and they shed a few petals.
 fn herbs(lib: &mut Library, frame: &RoomFrame) {
     let mut rng = StdRng::seed_from_u64(0x4e7b_0d47);
     let beam = RoomFrame::HEIGHT - 0.3;
@@ -801,8 +894,18 @@ fn herbs(lib: &mut Library, frame: &RoomFrame) {
         (0.0, 1.0),
     ];
     let bunch = lib.shape(Mesh::lathe(&bunch.map(Vec2::from), 12));
+    // Where a beam's bunches hang: across, and down to the lowest's tips.
+    let (a0, a1) = (0.7, RoomFrame::A_HALF - 0.7);
+    let (mid, low) = ((a0 + a1) * 0.5, beam - 1.15);
     for k in 0..6 {
         let o = RoomFrame::O_NEAR + 1.6 + k as f32 * 3.0;
+        let hung = Touchable::new(
+            "Herbs hung to dry",
+            "stir them",
+            frame.at(mid, o, (low + beam) * 0.5),
+            frame.size(a1 - a0, beam - low, 0.3),
+        );
+        let t = lib.touchable(hung.struck().reach(4.5));
         let mut a = 0.8 + rng.gen_range(0.0..0.6f32);
         while a < RoomFrame::A_HALF - 0.8 {
             let drop = rng.gen_range(0.25..0.6f32);
@@ -837,8 +940,38 @@ fn herbs(lib: &mut Library, frame: &RoomFrame) {
                     [rgb[0] * shade, rgb[1] * shade, rgb[2] * shade, 1.0],
                 ),
             );
+            // Swung at the pace its length gives it, from the middle of the string out.
+            let swings = Kick::Ring {
+                axis: frame.across(),
+                amp: 0.2,
+                period: TAU * libm::sqrtf((drop + len * 0.6) / 9.8),
+                secs: 4.0,
+            };
+            lib.reacting(m, Reacts::new(t, swings).after(0.04 * (a - mid).abs()));
             a += rng.gen_range(0.9..1.5);
         }
+        let shed = frame.at(mid, o, beam - 0.9);
+        for (sort, colour, size) in [
+            (kind::LEAF, rgba(DRYING[1], 1.0), 0.045),
+            (kind::PAPER, [0.9, 0.92, 1.0, 0.2], 0.038),
+        ] {
+            lib.sparks(Sparks {
+                kind: sort,
+                rgba: colour,
+                size: Vec3::new(size, 0.003, size * 0.7),
+                lasts: Some(0.5),
+                rate: 12.0,
+                life: 4.5,
+                vel: Vec3::ZERO,
+                jitter: Vec3::new(0.1, 0.05, 0.1),
+                lift: -1.0,
+                drag: 1.2,
+                wander: 0.8,
+                spread: frame.size((a1 - a0) * 0.5, 0.2, 0.1),
+                ..Sparks::burst(When::Touched(t), shed)
+            });
+        }
+        lib.cue(Cue::new(When::Touched(t), Sfx::Rustle, shed, 0.35));
     }
 }
 
@@ -938,7 +1071,7 @@ fn in_bloom(lib: &mut Library, frame: &RoomFrame, kit: &Kit) {
     for k in 0..9 {
         let p = frame.at(a + rng.gen_range(-1.0..1.0f32), o + rng.gen_range(-0.65..0.65f32), 0.47);
         let h = rng.gen_range(0.5..0.9f32);
-        let m = moonflower(lib, kit, bloom, p, h, &mut rng);
+        let m = moonflower(lib, kit, bloom, p, h, note(frame, p), &mut rng);
         let rise = Change::Arrives {
             from: Vec3::ZERO,
             grow: 0.0,
