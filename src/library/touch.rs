@@ -20,7 +20,9 @@ pub const REACH: f32 = 3.5;
 
 /// Something to touch: found by a ray through its box (centre `at`, turned `rot`,
 /// `half` its size each way), called `name`, touched to `verb` (the crosshair's tip:
-/// "A library ladder · [take] push it").
+/// "A library ladder · [take] push it"). The aim stops where sight is stopped, so a
+/// box inside a solid that stops sight (a hearth's guard) is never found: put it where
+/// the eye can reach it.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Touchable {
     pub name: &'static str,
@@ -36,7 +38,8 @@ pub struct Touchable {
     /// A thrown book passing through its box touches it (at most every quarter second).
     pub struck: bool,
     /// Walking within this many metres of its middle (across the floor) touches it,
-    /// once each time you come.
+    /// once each time you come, if its middle is under 3 m over the feet (hung things
+    /// are brushed through a second box beneath them, of no size and no reach).
     pub brush: Option<f32>,
     pub does: Does,
     /// A mover its box goes with (laid down where that is at rest): a ladder rolled
@@ -232,7 +235,8 @@ pub enum Kick {
     /// Each touch turns it over to the other of two states, over `secs`: at rest, or
     /// moved `by`, turned by `turn`, grown to `scale` of its size (0: gone) and glowing
     /// `glow` times as bright (with the lights it carries; 0: out): a ladder pushed
-    /// along its rail, a lamp put out, a candle snuffed.
+    /// along its rail, a lamp put out, a candle snuffed. The turn goes the short way
+    /// round, so more than half a turn takes two movers, one riding the other.
     Flips {
         by: Vec3,
         turn: Quat,

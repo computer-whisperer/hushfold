@@ -442,8 +442,96 @@ generation tests pin it as they pin the rest.
   dark, finished ones edged in gold, and where you are).
 - **The kit's own pieces**: library ladders no longer slide by themselves; pushed, one
   rolls along its rail to the other end of its run and back again on the next push.
-  Reading chairs can be sat in, and a reading table's candle put out (a wisp of smoke
-  up its chimney, its light out) and lit again.
+  Reading chairs can be sat in, and a reading table's candle put out (a puff and a
+  wisp of smoke up its chimney, its light out) and lit again (a click and a few glints).
+- **Limits met in building with it**: the aim stops where sight is stopped (a piece
+  inside the hearth's guard is touched by a box in the fireplace's mouth); things high
+  on walls want more than the 3.5 m reach; brushing counts only for a box whose middle
+  is under 3 m over the feet, so hung things are brushed through a second, unseen box
+  (no size, no reach) beneath them; a turn of more than half round in `Flips` goes the
+  short way, so it is chained from two movers; one mover answers one touchable.
+
+What each area made was built in one pass (2026-10-13) by eight agents, one per area,
+against a brief: one to three toys a room from its own character, warm and calm.
+- **The Hall.** The great book on the lectern has a leaf of its own, written on both
+  sides, which a touch turns over onto the left page and back; the motes over it swirl
+  and a breath of light lifts as it lands. The fire, poked, flares with its light and
+  sends sparks up the flue. The armillary sphere spins a turn and a half and slows. Each
+  banker's lamp switches off and on by a pull chain that swings. Curtains billow out
+  below their tiebacks, and the tapestries lift off the wall, when touched, struck by a
+  book or brushed past. The great map ending the West Wing hangs from its hook and swings
+  against the wall when nudged or struck (its compass rose and ship ride it). Under the
+  East Wing's clock hangs a repeater's cord: pulled, the clock strikes twice while a glint
+  runs round its hours. On the pillars either side of the West Wing's opening hang the
+  recall bell, on a wrought bracket, and a framed plan of the Hall drawn as it lies to one
+  looking at it.
+- **The atrium.** Banners stir when someone walks by or a thrown book hits them: the foot
+  lifts off the wall, sways and settles. The lanterns floating in the well rock, flare and
+  ring when a book thrown down the well strikes them, the higher the lantern the higher
+  the note (the finale's lanterns too, once risen). The gallery's hurricane lamps can be put
+  out and lit again. On the north-east pier of the well, by the reading floor, hangs the
+  familiars' bell: rung, it swings and strikes twice. Where you arrive on each storey hangs
+  its plan (beside each flight's foot on the ground floor; in place of an arch's banner
+  across from each flight's head above): a night-blue board with the storey laid out as you
+  stand, each room a panel in its colour named in gold, a ruby where you stand, and a gold
+  star over every finished room.
+- **The Observatory.** The great telescope, looked through, takes the eye into its tube; the
+  view narrows to a round field of the night sky the skylight shows, the moon in its middle
+  behind smoked glass so its seas show, and once the room is in order a new star beside it.
+  (No line through its window reaches the moon, so the eyepiece looks 43° off the tube's
+  line, up toward it: the moon was the better thing to see.) Its crank turns the orrery a
+  year round in six seconds, each world as far as its year takes it, slowing with a whirr,
+  the sun warming, and a small bell as they settle.
+- **The Alchemical Wing.** The athanor, stoked, flares with its light and throws embers. The
+  red stone, touched or struck by a thrown book, spins up, flares and chimes a step up a
+  phrase. Each bench's bubbling flask, tapped, rings, brightens, and boils up bubbles of light
+  and a puff of steam.
+- **The Map Room.** The great globe spins round its tilted axis, its seas brightening, and
+  slows by friction to its own pace. The model ship rolls on its swell and rights itself,
+  creaking, when touched or struck by a thrown book, and still does as it sails round the
+  globe once the room is charted.
+- **The Chronicle Hall.** The quill, touched, pauses to dip its nib in a pot of glowing gold
+  ink beside the book, glints rising, and writes on. A marble bust greeted inclines its head,
+  laurel and all. A suit of armour knocked on, or hit by a thrown book, rocks back on its stand
+  with a clank, its helm rattling. The banners swing out when a book strikes them, and each
+  pair stirs a little as someone passes under it.
+- **The Verse Gallery.** The open book starts a new verse when touched: its page flutters,
+  lines of light rise and its glow swells. A hanging crane swings out on its thread and turns
+  when touched or struck by a thrown book, and stirs when walked under, until the cranes fly.
+  The lounge's armchairs and settee can be sat in (and now face the table, as their comments
+  always said).
+- **The Arcanum.** The great crystal and the four circling it spin up when touched or struck,
+  each ringing its own note and brightening. The rune circle wakes and flares, and a chained
+  grimoire strains at its chain until the room's finish frees it. Touches aren't magic, so
+  the ward doesn't quiet them.
+- **The Clockworks.** The brass owl watches whoever comes near, turning its head round over
+  its shoulder as owls do, and cocks it now and then; tapped, it hoots, its head bowing, its
+  wings lifting and its eyes brightening. Touching the great clock makes it strike two bells,
+  a glint running round its hours and its pendulum swinging wider. Each pillar's open works,
+  given a turn, spin on and slow, their wheels kept in mesh.
+- **The Music Room.** Each pluck of the harp plays the next note of a run up its strings, which
+  flare, and the notes over it light in turn; its strings brighten as you come near. The
+  harpsichord's keyboard is laid key by key, and the pentatonic naturals of its middle octaves
+  play, each dipping. Each chime, clicked or hit by a thrown book, rings its own step and swings.
+- **The Weatherhouse.** Tapped, the cloud in its jar darkens a moment and showers inside the
+  glass. The wind chimes ring when touched or struck by a thrown book (the draught carries books
+  aside, so hitting one is a small game). Spun, the anemometer whirls and runs down; tapped, the
+  snowflake's bell rings high and snows while the flake turns. The vane is never touched: the
+  draught is read from it, and a test holds it so.
+- **The Hearth Library.** A poked fire flares with its light, a tongue of flame leaps from the
+  embers and sparks go up the flue. The spinning wheel runs on when spun, and the knitting
+  pauses to hold its work up. The armchairs (the fireside pair looking into the fire) and the
+  sofa are sat in. Once the room is in order the cat purrs when petted, lifting its head and
+  swishing its tail, and the chair it sleeps in is no longer to be sat in.
+
+### Wanted next (touches)
+- **Kit:** sparks and sounds that follow a mover (rain under a bobbing cloud, a ship's creak as
+  it sails); a kick that holds a mover's own motion still a while (the knitting, the quill, the
+  telescope while looked through); a touchable only brushed, never aimed at; a phrase of given
+  steps (`Pitch::Phrase`) so a harp plays a tune; an owl that looks about while unwatched; a
+  one-sided swing for cloth on a wall; names that aren't `&'static` (a department's banner).
+- **Sounds:** a low bell (great clocks, an organ), cloth (banners, curtains), stone.
+- **Rendering:** sky glass on a mover, and a pane of it without leading (the telescope's field).
 
 ## Loose books
 Every book not shelved or carried is loose (`src/loose.rs`), simulated with

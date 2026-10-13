@@ -164,6 +164,19 @@ all back to use.
 - A familiar with nothing to do for two minutes comes back to your shoulder by
   itself.
 
+## Things to touch
+
+Aim at something and the tip under the crosshair names it and what a click does.
+Library ladders roll along their rails, reading chairs and armchairs can be sat in,
+candles and lamps put out and lit again, and every room has toys of its own: the
+Observatory's telescope to look through and its orrery's crank, the Map Room's globe to
+spin, the Music Room's harp, harpsichord and chimes to play, a cat by the Hearth
+Library's fire once its room is in order, and more. Some answer a thrown book too
+(lanterns in the atrium's well, chimes, banners, armour) or a walk past. A **recall
+bell** (the atrium's ground floor, the Hall's reading room) calls every posted familiar
+home, and a **plan of the library** on each storey shows every room, how much of it is
+home, and where you are.
+
 ## Technical notes
 
 - wgpu 29 + winit 0.30 + egui 0.34. Everything is instanced: unit boxes, and
