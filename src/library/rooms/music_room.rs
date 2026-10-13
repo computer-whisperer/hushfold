@@ -5,13 +5,15 @@
 //! double bass; instruments hung on the walls, a chandelier over the aisle. The
 //! harp's strings glow and a few notes drift in the air over it, as if it had just
 //! been played; the chimes stir, and a metronome on the harpsichord keeps a slow
-//! time. Put in order, the organ glows through its fretwork, notes circle under the
-//! chandelier and staves are written along the floor; each category's lyres are
-//! strung with light when it is home.
+//! time. Touched, the harp plucks a run, the harpsichord's keys play and the chimes
+//! ring, all in the music's key. Put in order, the organ glows through its fretwork,
+//! notes circle under the chandelier and staves are written along the floor; each
+//! category's lyres are strung with light when it is home.
 
 use super::hearth_library::{candle, turned_leg};
 use super::*;
 use crate::audio::Sfx;
+use crate::library::touch::{Heeds, Kick, Reacts, Touchable};
 use std::f32::consts::FRAC_PI_2;
 
 /// Where the two rows of cases stand (outward), and where the aisle between their
@@ -876,12 +878,29 @@ fn harp(lib: &mut Library, frame: &RoomFrame, a: f32, o: f32) {
         0.1 + 1.42 * f + 2.38 * (0.09 - 0.054 * f) - 0.02
     };
     let fin = Finish::Room(frame.dept);
+    // Plucked, it plays the next note of a run up its strings, which flare and settle;
+    // they brighten as you come near, and the notes over it light in turn.
+    let t = Touchable::new("A harp", "pluck it", p(0.35, 1.01), frame.size(0.44, 1.78, 0.9));
+    let t = lib.touchable(t);
+    let middle = p(0.38, 1.1);
+    lib.cue(Cue::new(When::Touched(t), Sfx::Pluck, middle, 0.5).pitched(Pitch::Climb(11)));
+    lib.sparks(Sparks {
+        lasts: Some(0.25),
+        rate: 40.0,
+        spread: frame.size(0.01, 0.45, 0.22),
+        vel: Vec3::Y * 0.25,
+        jitter: Vec3::splat(0.12),
+        life: 1.3,
+        size: Vec3::splat(0.015),
+        ..Sparks::burst(When::Touched(t), middle)
+    });
+    let strings = lib.mover(middle, Motion::Still, 0.0, None);
     for k in 0..11 {
         let u = 0.1 + k as f32 * 0.055;
         let (bottom, top) = (board(u), neck(u) - 0.035);
         if top - bottom > 0.05 {
             let i = lib.pole_inst(p(u, bottom), p(u, top), 0.007, kind::CRYSTAL, rgba(GLOW, 0.9));
-            lib.decor(i);
+            lib.moving(strings, i);
             // The room in order: a hand drawn across the strings, longest to shortest.
             lib.sparks(Sparks {
                 delay: GLISSANDO + k as f32 * 0.09,
@@ -895,6 +914,8 @@ fn harp(lib: &mut Library, frame: &RoomFrame, a: f32, o: f32) {
             });
         }
     }
+    lib.reacting(strings, Reacts::new(t, Kick::Flares { glow: 2.4, secs: 1.2 }));
+    lib.heeding(strings, Heeds::Glows { glow: 1.6, range: 3.0 });
     guard(lib, frame, (a - 0.22, a + 0.22), (o - 0.1, o + 0.8), 1.9);
     // Notes drifting in the air over it, as if the strings had just been played:
     // the lot wandering slowly to and fro, each rising and falling in its own time.
@@ -923,8 +944,10 @@ fn harp(lib: &mut Library, frame: &RoomFrame, a: f32, o: f32) {
         for part in note(lib, c, face, 1.0, k % 2 == 1) {
             lib.moving(m, part);
         }
+        let lights = Kick::Flares { glow: 2.0, secs: 1.6 };
+        lib.reacting(m, Reacts::new(t, lights).after(0.15 + k as f32 * 0.12));
     }
-    lib.light(p(0.4, 2.2), 3.0, GLOW, 0.4, LightKind::Static);
+    lib.light_riding(strings, p(0.4, 2.2), 3.0, GLOW, 0.4, LightKind::Static);
 }
 
 /// A note in light, its head at `c` in the plane `face` turns x (its right) and y (up)
@@ -1134,22 +1157,7 @@ fn harpsichord(lib: &mut Library, frame: &RoomFrame, a: f32, o: f32) {
     ));
     // The keyboard, standing out from the front between cheeks.
     let (k0, k1) = (o - 0.24, o - 0.01);
-    lib.decor(piece(
-        frame,
-        (a - 0.42, a + 0.42),
-        (k0, k1),
-        (y0 + 0.1, y0 + 0.12),
-        kind::PAPER,
-        [0.0; 3],
-    ));
-    lib.decor(piece(
-        frame,
-        (a - 0.42, a + 0.42),
-        (k0 + 0.1, k1),
-        (y0 + 0.12, y0 + 0.135),
-        kind::PLAIN,
-        [0.03, 0.03, 0.03],
-    ));
+    keyboard(lib, frame, a, (k0, k1), y0 + 0.12);
     lib.decor(piece(
         frame,
         (a - 0.42, a + 0.42),
@@ -1238,6 +1246,71 @@ fn harpsichord(lib: &mut Library, frame: &RoomFrame, a: f32, o: f32) {
         }
     }
     guard(lib, frame, (a - 0.45, a + 0.45), (b0, b1), 0.5);
+}
+
+/// Naturals across the keyboard: four octaves from C, and the C over them.
+const NATURALS: usize = 29;
+/// Where in an octave's naturals the pentatonic scale's steps are (C D E G A).
+const PENTATONIC: [usize; 5] = [0, 1, 2, 4, 5];
+
+/// A harpsichord's keyboard across `a` ± 0.42, from `k0` (its front) to `k1`, its
+/// naturals' tops at `top`: naturals and the sharps between them. The naturals of the
+/// pentatonic scale in its middle two octaves can be played, each its own step of the
+/// scale, dipping as it is played.
+fn keyboard(lib: &mut Library, frame: &RoomFrame, a: f32, (k0, k1): (f32, f32), top: f32) {
+    let pitch = 0.84 / NATURALS as f32;
+    let left = a - 0.42;
+    let played: Vec<usize> = (0..11).map(|k| 7 + 7 * (k / 5) + PENTATONIC[k % 5]).collect();
+    for i in 0..NATURALS {
+        let x = left + i as f32 * pitch;
+        let key = piece(
+            frame,
+            (x + 0.001, x + pitch - 0.001),
+            (k0, k1),
+            (top - 0.02, top),
+            kind::PAPER,
+            [0.0; 3],
+        );
+        let Some(step) = played.iter().position(|&n| n == i) else {
+            lib.decor(key);
+            continue;
+        };
+        let mid = x + pitch * 0.5;
+        let t = Touchable::new(
+            "A harpsichord key",
+            "play it",
+            frame.at(mid, (k0 - 0.01 + k1) * 0.5, top + 0.01),
+            frame.size(pitch, 0.06, k1 - k0 + 0.01),
+        );
+        let t = lib.touchable(t);
+        // Hinged at its back, so its front dips.
+        let m = lib.mover(frame.at(mid, k1, top), Motion::Still, 0.0, None);
+        lib.moving(m, key);
+        let dips = Kick::Goes {
+            by: Vec3::ZERO,
+            turn: Quat::from_axis_angle(frame.across(), 0.07),
+            secs: 0.06,
+            hold: 0.2,
+        };
+        lib.reacting(m, Reacts::new(t, dips));
+        let at = frame.at(mid, k0, top);
+        lib.cue(Cue::new(When::Touched(t), Sfx::Pluck, at, 0.4).pitched(Pitch::Step(step)));
+    }
+    // The sharps, after each octave's C, D, F, G and A.
+    for i in 0..NATURALS - 1 {
+        if matches!(i % 7, 2 | 6) {
+            continue;
+        }
+        let x = left + (i + 1) as f32 * pitch;
+        lib.decor(piece(
+            frame,
+            (x - pitch * 0.3, x + pitch * 0.3),
+            (k0 + 0.1, k1),
+            (top, top + 0.015),
+            kind::PLAIN,
+            [0.03, 0.03, 0.03],
+        ));
+    }
 }
 
 /// A metronome standing at `p`, facing the door: a tapering case, its pendulum
@@ -1359,25 +1432,45 @@ fn chimes(lib: &mut Library, frame: &RoomFrame, a: f32, o: f32) {
             life: 1.5,
             ..Sparks::burst(fin, hang - Vec3::Y * (0.05 + len * 0.6))
         });
-        // Slower than a pendulum that long, and only a little way.
-        let period = 1.6 * TAU * libm::sqrtf((0.05 + len * 0.66) / 9.81);
+        // Struck (a click, or a book thrown at it), each rings its own step of the
+        // scale, the longest lowest, and swings as a pendulum that long would, dying
+        // away (aslant, so it is seen to from in front, but never as far as the next
+        // tube); stirring the while slower than that, and only a little way.
+        let middle = hang - Vec3::Y * (0.05 + len * 0.5);
+        let t = Touchable::new("A chime", "ring it", middle, frame.size(0.228, len + 0.06, 0.52));
+        let t = lib.touchable(t.struck());
+        let swings = TAU * libm::sqrtf((0.05 + len * 0.66) / 9.81);
         let stir = Motion::Swing {
             axis: frame.across(),
             amp: 0.03,
-            period,
+            period: swings * 1.6,
         };
         let m = lib.mover(hang, stir, k as f32 * 0.37, None);
         let cord = lib.pole_inst(hang, hang - Vec3::Y * 0.06, 0.006, kind::PLAIN, [0.1, 0.08, 0.06, 1.0]);
         lib.moving(m, cord);
         lib.moving(
             m,
-            tube.sized(Vec3::new(0.064, len, 0.064)).inst(
-                hang - Vec3::Y * (0.05 + len * 0.5),
-                Quat::IDENTITY,
-                kind::METAL,
-                rgba(GILT, 1.0),
-            ),
+            tube.sized(Vec3::new(0.064, len, 0.064))
+                .inst(middle, Quat::IDENTITY, kind::METAL, rgba(GILT, 1.0)),
         );
+        let rung = Kick::Ring {
+            axis: (frame.across() + frame.out() * 0.7).normalize(),
+            amp: 0.09,
+            period: swings,
+            secs: 4.0,
+        };
+        lib.reacting(m, Reacts::new(t, rung));
+        lib.cue(Cue::new(When::Touched(t), Sfx::Bell, middle, 0.4).pitched(Pitch::Step(k)));
+        lib.sparks(Sparks {
+            lasts: Some(0.15),
+            rate: 40.0,
+            spread: Vec3::new(0.03, len * 0.3, 0.03),
+            vel: Vec3::Y * 0.2,
+            jitter: Vec3::splat(0.15),
+            life: 1.0,
+            size: Vec3::splat(0.012),
+            ..Sparks::burst(When::Touched(t), middle)
+        });
     }
     guard(lib, frame, (a - w - 0.1, a + w + 0.1), (o - 0.26, o + 0.26), top + 0.1);
 }
