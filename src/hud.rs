@@ -558,7 +558,7 @@ fn play(ctx: &egui::Context, g: &Game, hud: &Hud, aspect: f32) {
         Aim::Touch(i) => {
             painter.circle_stroke(c, 7.0, Stroke::new(1.5_f32, INK));
             let t = &g.lib.touchables[i as usize];
-            let verb = t.verb_after(g.touches(i).count);
+            let verb = t.verb_after(g.touches(i).count());
             tip = Some((format!("{} · {} {verb}", t.name, p.name(Act::Take)), INK));
         }
         Aim::None => {

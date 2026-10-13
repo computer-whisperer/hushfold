@@ -566,8 +566,8 @@ impl Player {
         }
     }
 
-    /// Settled in a view (sitting or looking through something), not on the way to
-    /// or from one: walking, aiming and the take button wait.
+    /// In a view (sitting or looking through something) or on the way into one, not
+    /// on the way back: aiming waits.
     pub fn viewing(&self) -> bool {
         self.view.is_some_and(|v| !v.leaving)
     }
@@ -1150,10 +1150,10 @@ impl Game {
         }
         let bob_before = self.player.bob;
         let grounded = self.player.grounded;
-        self.update_touches(dt, input);
+        self.update_touches(dt, input, can_play);
         // Settled in a view, the eye only looks about, and only once it is there.
         let still = Input {
-            look: if self.player.view.is_some_and(|v| v.k >= 1.0) {
+            look: if self.player.view.is_some_and(|v| v.arrived) {
                 input.look
             } else {
                 Vec2::ZERO
@@ -1161,6 +1161,7 @@ impl Game {
             ..Default::default()
         };
         let landed = self.update_player(dt, if self.player.view.is_some() { &still } else { input });
+        self.settle_view();
         // Walking (not standing or creeping) startles restless books nearby.
         let pace = Vec2::new(self.player.vel.x, self.player.vel.z).length();
         if can_play && self.player.grounded && pace >= rooms::STARTLE_SPEED {
@@ -1200,6 +1201,10 @@ impl Game {
         };
 
         if can_play {
+            self.update_spells(dt);
+        }
+        // Sitting, or at an eyepiece, the buttons only get you up (`update_touches`).
+        if can_play && self.player.view.is_none() {
             if input.regroup {
                 let groups = self.groups();
                 let at = groups.iter().position(|&g| g == self.group).unwrap_or(0);
@@ -1221,14 +1226,13 @@ impl Game {
             if let Some(slot) = input.cast {
                 self.cast(slot, audio);
             }
-            self.update_spells(dt);
             if input.cycle != 0 && !self.held.is_empty() {
                 let n = self.held.len() as i32;
                 self.active = ((self.active as i32 + input.cycle).rem_euclid(n)) as usize;
                 self.manual_pick = self.active_book();
                 audio.play(Sfx::Tick, 0.25);
             }
-            if input.primary_pressed && self.player.view.is_none() {
+            if input.primary_pressed {
                 self.press(audio);
             }
             self.update_scoop(dt, input, audio);
@@ -1505,10 +1509,12 @@ impl Game {
         }
         // Things to touch in front of all that, but a series' run you carry a book of
         // keeps the aim: a ladder leaning on a case never stops a book being filed (a
-        // click on it otherwise rolls it out of the way).
+        // click on it otherwise rolls it out of the way). Nor does open work (a
+        // ladder's rungs) keep a loose book seen through it from being taken.
         let files = |r: &Run| (self.held.iter()).any(|&b| self.lib.books[b as usize].series == r.series);
         if !matches!(best, Aim::Shelf { run: Some(r), .. } if files(&r))
             && let Some((i, t)) = self.aimed_touchable(o, d, best_t.min(block + 0.3))
+            && !(self.lib.touchables[i as usize].see_through && matches!(best, Aim::Loose { .. }))
         {
             best = Aim::Touch(i);
             best_t = t;
@@ -2132,9 +2138,19 @@ impl Game {
     }
 
     fn update_particles(&mut self, dt: f32) {
-        // Drifting ones (motes, fireflies, petals) part round the player's body.
-        let (feet, head) = (self.player.pos.y, self.player.pos.y + BODY_H);
-        let body = Vec2::new(self.player.pos.x, self.player.pos.z);
+        // Drifting ones (motes, fireflies, petals) part round the player's body, or
+        // round the eye where it has gone to sit or look.
+        let (feet, head, body) = match self.player.view {
+            Some(_) => {
+                let eye = self.player.eye();
+                (eye.y - 1.2, eye.y, Vec2::new(eye.x, eye.z))
+            }
+            None => (
+                self.player.pos.y,
+                self.player.pos.y + BODY_H,
+                Vec2::new(self.player.pos.x, self.player.pos.z),
+            ),
+        };
         for p in &mut self.particles {
             if p.wander > 0.0 && p.pos.y > feet && p.pos.y < head + 0.3 {
                 let off = Vec2::new(p.pos.x, p.pos.z) - body;

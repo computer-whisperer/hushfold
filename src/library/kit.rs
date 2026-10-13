@@ -371,7 +371,20 @@ impl Library {
             secs: 0.35,
         };
         self.reacting(m, Reacts::new(t, out));
-        self.cue(Cue::new(When::Touched(t), Sfx::Puff, Vec3::from(flame.pos), 0.4));
+        let wick = Vec3::from(flame.pos);
+        self.cue(Cue::new(When::TurnedOver(t), Sfx::Puff, wick, 0.4));
+        self.cue(Cue::new(When::TurnedBack(t), Sfx::Click, wick, 0.25));
+        // Lit again from nothing: a few glints catching at the wick.
+        self.sparks(Sparks {
+            spread: Vec3::splat(0.01),
+            vel: Vec3::Y * 0.15,
+            jitter: Vec3::splat(0.1),
+            size: Vec3::splat(0.008),
+            rate: 30.0,
+            life: 0.5,
+            lasts: Some(0.25),
+            ..Sparks::burst(When::TurnedBack(t), wick)
+        });
         self.sparks(Sparks {
             kind: kind::MIST,
             rgba: [0.7, 0.7, 0.72, 0.35],
@@ -383,7 +396,7 @@ impl Library {
             rate: 14.0,
             life: 1.6,
             lasts: Some(0.6),
-            ..Sparks::burst(When::Touched(t), Vec3::from(flame.pos) + Vec3::Y * 0.03)
+            ..Sparks::burst(When::TurnedOver(t), wick + Vec3::Y * 0.03)
         });
     }
 
@@ -753,7 +766,8 @@ impl Library {
         let t = self.touchable(
             Touchable::new(LADDER, "push it", middle, size)
                 .turned(rot * lean)
-                .riding(m),
+                .riding(m)
+                .see_through(),
         );
         let roll = Kick::Flips {
             by: rot * Vec3::X * (to - from),

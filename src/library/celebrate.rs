@@ -28,11 +28,28 @@ pub enum Finish {
 }
 
 /// What sparks or a sound wait for: a part of the library finished (once, for good),
-/// or a touchable touched (`touch`; each time, from that touch).
+/// or a touchable touched (`touch`; each time, from that touch), or only the touches
+/// of it that turn it over (the first, third...: a candle put out) or back (the
+/// second, fourth...: lit again).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum When {
     Finished(Finish),
     Touched(u32),
+    TurnedOver(u32),
+    TurnedBack(u32),
+}
+
+impl When {
+    /// The touchable it waits on, and which of its touches: all (`None`), or those
+    /// that turn it over (`Some(true)`) or back.
+    pub fn touch(self) -> Option<(u32, Option<bool>)> {
+        match self {
+            When::Finished(_) => None,
+            When::Touched(t) => Some((t, None)),
+            When::TurnedOver(t) => Some((t, Some(true))),
+            When::TurnedBack(t) => Some((t, Some(false))),
+        }
+    }
 }
 
 impl From<Finish> for When {
@@ -274,6 +291,10 @@ impl Library {
     }
 
     pub fn sparks(&mut self, s: Sparks) {
+        debug_assert!(
+            s.when.touch().is_none() || s.lasts.is_some(),
+            "a touch's sparks last a moment"
+        );
         self.sparks.push(s);
     }
 

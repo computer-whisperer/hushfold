@@ -144,8 +144,9 @@ impl Mover {
             },
         );
         if let Some(r) = self.reacts {
-            let h = now.touches.get(r.to as usize).copied().unwrap_or_default();
-            let k = r.kick.at(&h, t - r.delay as f64);
+            let none = Touches::default();
+            let h = now.touches.get(r.to as usize).unwrap_or(&none);
+            let k = r.kick.at(h, t - r.delay as f64);
             pose = Pose::change(self.pivot, k.turn, k.scale, k.by, k.glow).after(&pose);
         }
         if let Some(h) = self.heeds {

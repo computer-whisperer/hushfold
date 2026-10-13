@@ -23,6 +23,9 @@ pub(super) struct Touched {
     near: Vec<bool>,
     /// When a thrown book last struck each.
     struck: Vec<f64>,
+    /// Whether where the player stands has been read once: brushed things they
+    /// start a session beside are not touched by their arriving.
+    begun: bool,
 }
 
 impl Touched {
@@ -31,6 +34,7 @@ impl Touched {
             of: vec![Touches::default(); n],
             near: vec![false; n],
             struck: vec![f64::NEG_INFINITY; n],
+            begun: false,
         }
     }
 }
@@ -48,6 +52,8 @@ pub struct View {
     pub from_pitch: f32,
     pub k: f32,
     pub leaving: bool,
+    /// Looking along the view's line once got there (then free to look about).
+    pub arrived: bool,
 }
 
 impl View {
@@ -101,6 +107,7 @@ impl Game {
             from_pitch: self.player.pitch,
             k: 0.0,
             leaving: false,
+            arrived: false,
         });
     }
 
@@ -119,11 +126,11 @@ impl Game {
         let mut best = None;
         let mut best_t = max_t;
         for i in 0..self.lib.touchables.len() {
-            let r = &self.lib.touchables[i];
-            if r.at.distance(o) > r.reach + r.half.length() + 3.0 {
+            let Some(t) = self.touchable(i) else { continue };
+            // Out of reach, or round the eye (a box the eye is in is never aimed at).
+            if t.at.distance(o) > t.reach + t.half.length() || t.holds(o, 0.0) {
                 continue;
             }
-            let Some(t) = self.touchable(i) else { continue };
             if let Some(hit) = t.ray(o, d)
                 && hit < best_t
                 && hit <= t.reach
@@ -136,9 +143,11 @@ impl Game {
     }
 
     /// Thrown books striking what they strike, and the player brushing past what
-    /// they brush; and the eye going into or out of a view.
-    pub(super) fn update_touches(&mut self, dt: f32, input: &Input) {
+    /// they brush; and the eye going into or out of a view (`playing`: the input is
+    /// the player's, not a menu's).
+    pub(super) fn update_touches(&mut self, dt: f32, input: &Input, playing: bool) {
         let clock = self.clock;
+        let begun = std::mem::replace(&mut self.touched.begun, true);
         let flying: Vec<Vec3> = self.loose.airborne().map(|(_, p)| p).collect();
         let feet = self.player.pos;
         for i in 0..self.lib.touchables.len() {
@@ -157,27 +166,43 @@ impl Game {
                 let near = &mut self.touched.near[i];
                 if !*near && level && d < r {
                     *near = true;
-                    self.touched.of[i].touch(clock);
+                    if begun {
+                        self.touched.of[i].touch(clock);
+                    }
                 } else if *near && (!level || d > r * BRUSH_REARM) {
                     *near = false;
                 }
             }
         }
         let Some(v) = &mut self.player.view else { return };
-        let stir = input.forward != 0.0 || input.strafe != 0.0 || input.jump || input.primary_pressed;
+        let stir = input.forward != 0.0
+            || input.strafe != 0.0
+            || input.jump
+            || input.primary_pressed
+            || input.toss_pressed
+            || input.armful_pressed;
         // A step (or a press) gets up at once, even on the way down.
-        if !v.leaving && stir {
+        if !v.leaving && stir && playing {
             v.leaving = true;
         }
-        v.k += dt / VIEW_EASE * if v.leaving { -1.0 } else { 1.0 };
+        v.k = (v.k + dt / VIEW_EASE * if v.leaving { -1.0 } else { 1.0 }).clamp(0.0, 1.0);
+        if v.leaving && v.k <= 0.0 {
+            self.player.view = None;
+        }
+    }
+
+    /// Where the eye looks in a view, after the look of this frame: turned toward the
+    /// view as the eye goes, and at an eyepiece kept near its line.
+    pub(super) fn settle_view(&mut self) {
+        let Some(v) = &mut self.player.view else { return };
         let (yaw, pitch) = v.aim();
         if v.leaving {
-            if v.k <= 0.0 {
-                self.player.view = None;
-            }
-        } else if v.k < 1.0 {
+            return;
+        }
+        if !v.arrived {
             // Turned toward the view as the eye goes; looking about only once there.
-            let e = v.eased();
+            v.arrived = v.k >= 1.0;
+            let (v, e) = (*v, v.eased());
             let turn =
                 (yaw - v.from_yaw + std::f32::consts::PI).rem_euclid(std::f32::consts::TAU) - std::f32::consts::PI;
             self.player.yaw = v.from_yaw + turn * e;
@@ -192,8 +217,8 @@ impl Game {
     }
 
     /// How touchable `i` has been touched this session.
-    pub fn touches(&self, i: u32) -> Touches {
-        self.touched.of[i as usize]
+    pub fn touches(&self, i: u32) -> &Touches {
+        &self.touched.of[i as usize]
     }
 
     /// Script aid: the nearest touchable whose name holds `word` (any case).
@@ -240,7 +265,12 @@ impl Game {
             let at = t.at;
             eprintln!(
                 "thing {i}: {} ({}) at {:.2} {:.2} {:.2}, {d:.1} m, touched {}",
-                t.name, t.verb, at.x, at.y, at.z, self.touched.of[i].count
+                t.name,
+                t.verb,
+                at.x,
+                at.y,
+                at.z,
+                self.touched.of[i].count()
             );
         }
     }
@@ -317,7 +347,7 @@ mod tests {
         assert!(matches!(g.aim, Aim::Shelf { run: Some(r), .. } if r.series == behind.series));
         g.held.clear();
         run(&mut g, 0.02, &click());
-        assert_eq!(g.touches(i).count, 1);
+        assert_eq!(g.touches(i).count(), 1);
         run(&mut g, 3.0, &Input::default());
         let Some(Reacts {
             kick: Kick::Flips { by, .. },
@@ -376,6 +406,87 @@ mod tests {
         assert!(g.player.view.is_none() && g.player.pos.distance(feet) > 0.5);
     }
 
+    /// However long you sit, a step gets you up at once; while seated, the other
+    /// buttons do nothing but that (a toss doesn't throw).
+    #[test]
+    fn a_long_sit_ends_at_a_step_and_buttons_wait() {
+        let mut g = Game::new(Layout::Great);
+        let i = g.touchable_named("chair").expect("the atrium has chairs");
+        let b = (0..g.lib.books.len() as u32)
+            .find(|&b| g.state[b as usize] == BookState::Loose && g.loose.is_resting(b))
+            .expect("a loose book");
+        g.loose.take(&[b]);
+        g.state[b as usize] = BookState::Held;
+        g.held.push(b);
+        g.touch(i);
+        run(&mut g, 20.0, &Input::default());
+        let toss = Input {
+            toss_pressed: true,
+            toss_down: true,
+            ..Default::default()
+        };
+        run(&mut g, 1.0 / 60.0, &toss);
+        run(&mut g, 0.5, &Input::default());
+        assert_eq!(g.held, vec![b], "nothing thrown from the chair");
+        run(&mut g, 0.5, &Input::default());
+        assert!(g.player.view.is_none(), "the press got you up");
+        g.touch(i);
+        run(&mut g, 20.0, &Input::default());
+        let walk = Input {
+            forward: 1.0,
+            ..Default::default()
+        };
+        run(&mut g, 0.8, &walk);
+        assert!(g.player.view.is_none(), "up within the ease, however long you sat");
+    }
+
+    /// A loose book seen through a ladder's rungs is taken, not the ladder pushed; a
+    /// box round the eye is never aimed at; a brushed thing you start beside isn't
+    /// touched by your arriving.
+    #[test]
+    fn what_a_touchable_leaves_be() {
+        let mut g = Game::new(Layout::Hall);
+        let i = g.touchable_named("ladder").expect("ladders");
+        let ladder = g.lib.touchables[i as usize];
+        let m = ladder.rides.expect("it rides its ladder");
+        let foot = g.lib.movers[m as usize].pivot;
+        let n = (ladder.rot * Vec3::Z).with_y(0.0).normalize();
+        let b = (0..g.lib.books.len() as u32)
+            .find(|&b| g.state[b as usize] == BookState::Loose && g.loose.is_resting(b))
+            .expect("a loose book");
+        g.loose.take(&[b]);
+        g.loose.throw(
+            b,
+            foot + n * 0.25 + Vec3::Y * 0.05,
+            Vec3::ZERO,
+            Quat::IDENTITY,
+            Vec3::ZERO,
+            0.0,
+        );
+        run(&mut g, 1.0, &Input::default());
+        let lying = g.loose.pose(b).0;
+        look(&mut g, foot + n * 1.6, lying);
+        run(&mut g, 0.02, &Input::default());
+        assert!(matches!(g.aim, Aim::Loose { book, .. } if book == b), "{:?}", g.aim);
+
+        let eye = g.player.eye();
+        let around = g.lib.touchable(Touchable::new("A cloud", "", eye, Vec3::splat(1.0)));
+        let (feet, _) = g.lib.spawn;
+        let mat = g
+            .lib
+            .touchable(Touchable::new("A mat", "", feet, Vec3::splat(0.3)).brushed(1.0));
+        g.touched = Touched::new(g.lib.touchables.len());
+        g.player.pos = feet;
+        look(&mut g, feet, feet + Vec3::new(0.0, 1.0, -3.0));
+        run(&mut g, 0.5, &Input::default());
+        assert_eq!(g.touches(mat).count(), 0, "began beside it");
+        g.player.pos = feet;
+        let eye = g.player.eye();
+        g.lib.touchables[around as usize].at = eye;
+        run(&mut g, 0.02, &Input::default());
+        assert_ne!(g.aim, Aim::Touch(around), "a box round the eye");
+    }
+
     /// A thrown book through a struck thing touches it once as it passes; walking up
     /// to a brushed one touches it once each time you come.
     #[test]
@@ -403,20 +514,20 @@ mod tests {
         g.loose
             .throw(b, feet + Vec3::Y * 1.55, ahead * 9.0, Quat::IDENTITY, Vec3::ZERO, 0.0);
         run(&mut g, 1.0, &Input::default());
-        assert_eq!(g.touches(gong).count, 1);
-        assert_eq!(g.touches(mat).count, 0);
+        assert_eq!(g.touches(gong).count(), 1);
+        assert_eq!(g.touches(mat).count(), 0);
         let stand = |g: &mut Game, from_mat: f32| {
             g.player.pos = feet + ahead * (1.5 - from_mat);
             run(g, 0.2, &Input::default());
         };
         stand(&mut g, 0.7);
-        assert_eq!(g.touches(mat).count, 1, "came up to it");
+        assert_eq!(g.touches(mat).count(), 1, "came up to it");
         stand(&mut g, 0.3);
         stand(&mut g, 0.9);
-        assert_eq!(g.touches(mat).count, 1, "once a visit");
+        assert_eq!(g.touches(mat).count(), 1, "once a visit");
         stand(&mut g, 1.2);
         stand(&mut g, 0.5);
-        assert_eq!(g.touches(mat).count, 2, "and again on coming back");
+        assert_eq!(g.touches(mat).count(), 2, "and again on coming back");
     }
 
     /// A recall bell calls every posted familiar home, leaving riding ones be.

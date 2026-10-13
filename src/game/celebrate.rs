@@ -133,20 +133,23 @@ impl Game {
         self.finished.cued_to = to;
         for c in &self.lib.cues {
             let came = |t: f64| (from..to).contains(&(t + c.delay as f64));
-            match c.when {
-                When::Finished(f) => {
-                    if self.finished.when(f).is_some_and(came) {
+            match c.when.touch() {
+                None => {
+                    if let When::Finished(f) = c.when
+                        && self.finished.when(f).is_some_and(came)
+                    {
                         audio.play_at(c.sound, c.volume, c.at);
                     }
                 }
-                When::Touched(i) => {
-                    let h = &self.touched.of[i as usize];
-                    for (j, &t) in h.recent.iter().enumerate() {
-                        if !came(t) {
+                Some((i, over)) => {
+                    let times = self.touched.of[i as usize].by(to);
+                    let first = times.partition_point(|&t| t + (c.delay as f64) < from);
+                    for (nth, &t) in times.iter().enumerate().skip(first) {
+                        // Which touch of them all it was: whether it turned it over,
+                        // and the step of a phrase played a step a touch.
+                        if !came(t) || over.is_some_and(|o| o != nth.is_multiple_of(2)) {
                             continue;
                         }
-                        // Which touch of them all it was, for a phrase a step a touch.
-                        let nth = (h.count as usize).saturating_sub(j + 1);
                         match c.pitch {
                             Pitch::Plain => audio.play_at(c.sound, c.volume, c.at),
                             Pitch::Step(n) => audio.play_pitched_at(c.sound, c.volume, n, c.at),
@@ -158,9 +161,24 @@ impl Game {
         }
         let eye = self.player.eye();
         for (i, sp) in self.lib.sparks.iter().enumerate() {
-            let when = match sp.when {
-                When::Finished(f) => self.finished.when(f),
-                When::Touched(t) => self.touched.of[t as usize].latest(),
+            let when = match sp.when.touch() {
+                None => match sp.when {
+                    When::Finished(f) => self.finished.when(f),
+                    _ => None,
+                },
+                // The latest touch of those it waits on.
+                Some((t, over)) => {
+                    let times = self.touched.of[t as usize].by(self.clock);
+                    let n = times.len();
+                    match over {
+                        None => times.last().copied(),
+                        Some(o) => (0..n)
+                            .rev()
+                            .take(2)
+                            .find(|k| k.is_multiple_of(2) == o)
+                            .map(|k| times[k]),
+                    }
+                }
             };
             let s = when.map(|t| self.clock - t - sp.delay as f64);
             let seen = if sp.lasts.is_some() { MOMENT_SEEN } else { LASTING_SEEN };
