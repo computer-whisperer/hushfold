@@ -1112,44 +1112,60 @@ fn fs_fret(i: VOut) -> @location(0) vec4<f32> {
 const MOON: vec3<f32> = vec3<f32>(-0.2400077, 0.9600307, -0.1440046);
 // Its apparent radius (radians): larger than life, as it is painted.
 const MOON_R: f32 = 0.05;
+// The stars' cells, about this many radians square.
+const STAR_CELL: f32 = 0.03;
+const TAU: f32 = 6.2831853;
+
+// A layer of stars along `d`, a pixel `px` radians across: a cell each, `cell` radians
+// square, some empty, most faint, a few bright and a little bigger (up to `big` and its
+// share of the size), each as big as its brightness and the pixel allow, twinkling,
+// some warm, some cool. The cells lie in rings round a level axis (x), each ring cut
+// into as many as fit round it, so the stars are the same seen overhead or low; the
+// rings close to points only at the axis's ends, down on the horizon, where no window
+// looks.
+fn stars(d: vec3<f32>, px: f32, cell: f32, seed: f32, big: f32) -> vec3<f32> {
+    let lat = asin(clamp(d.x, -1.0, 1.0));
+    let ring = floor(lat / cell);
+    let cells = max(floor(TAU * cos((ring + 0.5) * cell) / cell), 1.0);
+    let c = vec2<f32>(ring, min(floor((atan2(d.z, d.y) / TAU + 0.5) * cells), cells - 1.0));
+    let h = hash3(vec3<f32>(c, seed));
+    let at = c + 0.5 + (vec2<f32>(fract(h * 13.7), fract(h * 71.3)) - 0.5) * 0.7;
+    let slat = at.x * cell;
+    let slon = (at.y / cells - 0.5) * TAU;
+    let r = length(d - vec3<f32>(sin(slat), cos(slat) * cos(slon), cos(slat) * sin(slon)));
+    let mag = pow(fract(h * 91.7), 6.0) * big;
+    let size = max(px * 0.7, 0.0004 + 0.0005 * mag);
+    let bright = step(0.35, h) * (0.06 + mag) * min(1.0, 0.0012 / size + 0.4);
+    let twinkle = 0.65 + 0.35 * sin(g.cam_pos.w * (1.3 + 2.5 * fract(h * 53.3)) + h * 40.0);
+    let tint = mix(vec3<f32>(1.0, 0.86, 0.7), vec3<f32>(0.75, 0.85, 1.0), fract(h * 23.3));
+    return tint * exp(-r * r / (size * size)) * bright * twinkle * 2.0;
+}
 
 // The night sky along `d` (a unit direction), a pixel `px` radians across: deep blue,
-// paler round the moon; stars on a plane far overhead, twinkling, some warm, some
-// cool; a faint milky band; the moon, its seas, a halo; thin cloud drifting over.
-fn night_sky(d: vec3<f32>, px: f32) -> vec3<f32> {
+// paler round the moon; stars all round, and with `scope` 1 (through a telescope),
+// fainter ones between them; a faint milky band; the moon, its seas, a halo; thin
+// cloud drifting over, on a plane overhead.
+fn night_sky(d: vec3<f32>, px: f32, scope: f32) -> vec3<f32> {
     let t = g.cam_pos.w;
     let mc = dot(d, MOON);
     var col = mix(vec3<f32>(0.014, 0.018, 0.045), vec3<f32>(0.006, 0.008, 0.026), max(d.y, 0.0));
     col += vec3<f32>(0.012, 0.016, 0.034) * pow(max(mc, 0.0), 6.0) + vec3<f32>(0.05, 0.06, 0.1) * pow(max(mc, 0.0), 120.0);
-    // Stars, a cell each on the plane, as big as their brightness and the pixel allow.
-    let up = max(d.y, 0.08);
-    let p = d.xz / up;
-    let ppx = px / (up * up);
-    let cells = p / 0.03;
-    let c = floor(cells);
-    let h = hash3(vec3<f32>(c, 7.0));
-    let at = c + 0.5 + (vec2<f32>(fract(h * 13.7), fract(h * 71.3)) - 0.5) * 0.7;
-    let r = length(cells - at) * 0.03;
-    // Most faint, a few bright and a little bigger.
-    let mag = pow(fract(h * 91.7), 6.0);
-    let size = max(ppx * 0.7, 0.0004 + 0.0012 * mag);
-    let bright = step(0.35, h) * (0.06 + 2.4 * mag) * min(1.0, 0.0012 / size + 0.4);
-    let twinkle = 0.65 + 0.35 * sin(t * (1.3 + 2.5 * fract(h * 53.3)) + h * 40.0);
-    let tint = mix(vec3<f32>(1.0, 0.86, 0.7), vec3<f32>(0.75, 0.85, 1.0), fract(h * 23.3));
-    col += tint * exp(-r * r / (size * size)) * bright * twinkle * 2.0;
+    col += stars(d, px, STAR_CELL, 7.0, 2.4) + scope * stars(d, px, STAR_CELL / 3.0, 11.0, 0.3);
     // The milky band across the sky, dust in it.
     let band = exp(-pow(dot(d, vec3<f32>(0.62, 0.35, -0.7)), 2.0) * 14.0);
-    col += vec3<f32>(0.022, 0.024, 0.034) * band * (0.4 + fbm2(vec3<f32>(p * 3.0, 1.0)));
+    col += vec3<f32>(0.022, 0.024, 0.034) * band * (0.4 + fbm2(d * 3.0));
     // The moon: a lit disc with darker seas, its limb a little dimmer, and its halo.
     let off = sqrt(max(2.0 * (1.0 - mc), 0.0));
-    let disc = 1.0 - smoothstep(MOON_R - ppx, MOON_R + ppx, off);
+    let disc = 1.0 - smoothstep(MOON_R - px, MOON_R + px, off);
     // Across its face (the moon is high, so x and z will do).
     let face = (d - MOON * mc).xz / MOON_R;
     let seas = fbm2(vec3<f32>(face * 1.8, 4.0));
     let moon = vec3<f32>(0.95, 0.95, 0.88) * (1.0 - 0.35 * smoothstep(0.45, 0.7, seas)) * (1.0 - 0.25 * dot(face, face));
     col = mix(col, moon * 2.6, disc);
     col += vec3<f32>(0.25, 0.3, 0.45) * exp(-max(off - MOON_R, 0.0) * 30.0) * 0.25;
-    // Thin cloud drifting across, lit by the moon near it.
+    // Thin cloud drifting across, lit by the moon near it: on a plane overhead, so it
+    // crowds toward the horizon as a cloud deck does.
+    let p = d.xz / max(d.y, 0.08);
     let wisp = smoothstep(0.52, 0.85, fbm(vec3<f32>(p * 0.35 + vec2<f32>(t * 0.006, t * 0.0025), 2.0)));
     let lit = vec3<f32>(0.03, 0.035, 0.05) + vec3<f32>(0.2, 0.22, 0.28) * pow(max(mc, 0.0), 30.0);
     return mix(col, lit, wisp * 0.7);
@@ -1157,17 +1173,23 @@ fn night_sky(d: vec3<f32>, px: f32) -> vec3<f32> {
 
 // A skylight (gfx::kind::GLASS param 1): the night sky beyond it, seen along the eye's
 // ray (so it lies at infinity and moves as the eye does), through leaded glass, each
-// quarry a little different, the leads dark across it; with param bit 2, clear, no
-// leads (an eyepiece's field). In a pipeline of its own.
+// quarry a little different, the leads dark across it; with param bit 2, an eyepiece's
+// field: clear glass, no leads, and the telescope's fainter stars. In a pipeline of its
+// own.
 @fragment
 fn fs_sky(i: VOut) -> @location(0) vec4<f32> {
     let fw = length(fwidth(i.world));
     let to = i.world - g.cam_pos.xyz;
-    let dist = length(to);
+    let d = to / length(to);
+    // The pixel's angle from the ray's own turning: the glass's would grow where it is
+    // seen at a slant.
+    let px = length(fwidth(d));
     let qs = quarries(face_uv(i.lnormal, i.local * i.scale));
-    let lead = select(line_aa(qs.x * QUARRY, 0.006, fw), 0.0, (i.param & 2u) != 0u);
-    let glass = mix(vec3<f32>(1.0), i.color.rgb * 1.6, 0.25) * (0.85 + 0.3 * qs.y);
-    let col = mix(night_sky(to / dist, fw / dist) * glass, vec3<f32>(0.01, 0.01, 0.014), lead);
+    let clear = (i.param & 2u) != 0u;
+    let lead = select(line_aa(qs.x * QUARRY, 0.006, fw), 0.0, clear);
+    let glass = mix(vec3<f32>(1.0), i.color.rgb * 1.6, 0.25) * select(0.85 + 0.3 * qs.y, 1.0, clear);
+    let sky = night_sky(d, px, select(0.0, 1.0, clear));
+    let col = mix(sky * glass, vec3<f32>(0.01, 0.01, 0.014), lead);
     return vec4<f32>(apply_fog(col, i.world), 1.0);
 }
 

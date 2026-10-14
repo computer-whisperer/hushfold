@@ -444,7 +444,7 @@ generation tests pin it as they pin the rest.
   over the seat, the HUD shows only how to stand, and a step or a press stands you up
   at once, even on the way down; the body never moves), put it to an eyepiece (the
   view darkens as the eye goes down to it and opens on a round field of the night sky,
-  the sky shader's own drawn on a pane before the eye, so it lies at infinity; looking
+  fainter stars in it than the eye finds, the sky shader's own drawn on a pane before the eye, so it lies at infinity; looking
   about there turns the instrument with the eye, within its mount, a little slower for
   the magnification, and stepping back the eye looks where it did before), call every
   posted familiar home (a recall bell), or open
@@ -942,7 +942,11 @@ depths; smoke and cloud the box's ellipsoid, its density summed in closed form a
 stirred by noise; rain streaks in sheets fixed in its box. Fretwork is cut out in a
 pipeline of its own (discard, alpha to coverage) so the rest keeps its early depth
 test. A skylight (`kind::GLASS` param 1, `fs_sky`) shows the night sky along the
-eye's ray, the moon up the moonbeams' line. Each department's room has a mood
+eye's ray, the moon up the moonbeams' line. Its stars lie on the sphere, a cell each in
+rings round a level axis, so they look the same overhead from the floor and low from the
+top gallery (they were first on a plane overhead, which seen low crowded them thirtyfold
+and smeared them sideways); only the cloud keeps to a plane, as a cloud deck does. An
+eyepiece's pane (param bit 2) is clear and adds fainter stars. Each department's room has a mood
 (`game/mood.rs`): ambient light, fog and a tint on the library's lights, eased in
 from its doorway as its sound is. 4x MSAA HDR -> bloom -> ACES tonemap (a touch of blue in the darkest
 tones) -> egui. Held books are drawn in a second pass with cleared depth. Static
