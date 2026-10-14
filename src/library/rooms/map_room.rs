@@ -361,11 +361,14 @@ fn wall_map(lib: &mut Library, at: Spot, (w, h): (f32, f32), y: f32, seed: u64) 
                 Vec2::new(cx + libm::cosf(t) * rad.x * k, cy + libm::sinf(t) * rad.y * k)
             })
             .collect();
+        // The strokes overlap at their joints, so they stand out from the sheet at three
+        // depths 2 mm apart in turn, and no two that meet are at one depth (nine of
+        // them, so neither are the last and the first).
         for i in 0..n {
-            stroke(lib, &at, pts[i], pts[(i + 1) % n], z, ink);
+            stroke(lib, &at, pts[i], pts[(i + 1) % n], z + 0.002 * (i % 3) as f32, ink);
         }
     }
-    // A dotted route between the coasts.
+    // A dotted route between the coasts, over them.
     let (p, q) = (Vec2::new(-w * 0.35, y - h * 0.3), Vec2::new(w * 0.35, y + h * 0.25));
     for i in 0..6 {
         let t = (i as f32 + 0.25) / 6.0;
@@ -374,7 +377,7 @@ fn wall_map(lib: &mut Library, at: Spot, (w, h): (f32, f32), y: f32, seed: u64) 
             &at,
             p.lerp(q, t),
             p.lerp(q, t + 0.08),
-            z + 0.001,
+            z + 0.006,
             [0.55, 0.1, 0.06, 1.0],
         );
     }
@@ -1104,12 +1107,15 @@ fn table(lib: &mut Library, f: &RoomFrame) {
         (1.5, -0.08),
         (1.78, -0.3),
     ];
-    for w in coast.windows(2) {
-        flat_stroke(lib, &chart, Vec2::from(w[0]), Vec2::from(w[1]), 0.0095, ink);
+    // Every other stroke a millimetre higher, as they overlap at their joints.
+    for (k, w) in coast.windows(2).enumerate() {
+        let y = 0.0095 + 0.001 * (k % 2) as f32;
+        flat_stroke(lib, &chart, Vec2::from(w[0]), Vec2::from(w[1]), y, ink);
     }
     let isle = [(0.5, 0.3), (0.85, 0.36), (1.0, 0.22), (0.75, 0.15), (0.5, 0.3)];
-    for w in isle.windows(2) {
-        flat_stroke(lib, &chart, Vec2::from(w[0]), Vec2::from(w[1]), 0.0095, ink);
+    for (k, w) in isle.windows(2).enumerate() {
+        let y = 0.0095 + 0.001 * (k % 2) as f32;
+        flat_stroke(lib, &chart, Vec2::from(w[0]), Vec2::from(w[1]), y, ink);
     }
     for i in 0..7 {
         let p = Vec2::new(-1.4, -0.25).lerp(Vec2::new(0.6, 0.27), i as f32 / 7.0);

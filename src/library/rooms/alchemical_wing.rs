@@ -558,9 +558,11 @@ fn great_work(lib: &mut Library, frame: &RoomFrame) {
     let r = 0.75;
     let hoop = band(lib, c, (u, up), (r, 0.02, 0.012), kind::PLAIN, ink);
     lib.decor(hoop);
+    // The triangle's sides overlap at its corners, so each stands 2 mm proud of the one
+    // before.
     for k in 0..3 {
         let t = TAU / 4.0 + k as f32 * TAU / 3.0;
-        let p = |t: f32| c + (u * libm::cosf(t) + up * libm::sinf(t)) * r;
+        let p = |t: f32| c + (u * libm::cosf(t) + up * libm::sinf(t)) * r + n * 0.002 * k as f32;
         rod(lib, p(t), p(t + TAU / 3.0), 0.018, 0.018, kind::PLAIN, ink);
     }
     for (k, rgb) in [

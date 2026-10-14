@@ -252,9 +252,12 @@ fn tapestry(lib: &mut Library, f: &RoomFrame) {
             [0.62, 0.45, 0.14, 1.0],
         );
     }
-    // The tree: a trunk, boughs in pairs, a crown of leaves.
+    // The tree: a trunk, boughs in pairs, a crown of leaves. A pair's boughs overlap
+    // over the trunk, so the right-hand one stands 2 mm proud of the left (its leaf
+    // with it).
     let gold = [0.7, 0.52, 0.18, 1.0];
     let z = 0.045;
+    let proud = |s: f32| if s > 0.0 { 0.002 } else { 0.0 };
     at.part(
         lib,
         Vec3::new(0.0, y0 + 0.95, z),
@@ -268,7 +271,7 @@ fn tapestry(lib: &mut Library, f: &RoomFrame) {
         for s in [-1.0f32, 1.0] {
             at.part(
                 lib,
-                Vec3::new(s * len * 0.42, y0 + y, z + 0.001),
+                Vec3::new(s * len * 0.42, y0 + y, z + 0.001 + proud(s)),
                 Vec3::new(len, 0.06, 0.01),
                 Quat::from_rotation_z(s * 0.45),
                 kind::CLOTH,
@@ -276,7 +279,7 @@ fn tapestry(lib: &mut Library, f: &RoomFrame) {
             );
             at.part(
                 lib,
-                Vec3::new(s * len * 0.82, y0 + y + len * 0.36, z + 0.002),
+                Vec3::new(s * len * 0.82, y0 + y + len * 0.36, z + 0.002 + proud(s)),
                 Vec3::new(0.14, 0.14, 0.01),
                 Quat::from_rotation_z(FRAC_PI_4),
                 kind::CLOTH,
@@ -325,11 +328,11 @@ fn tapestry(lib: &mut Library, f: &RoomFrame) {
         let len = 1.2 - k as f32 * 0.25;
         for s in [-1.0f32, 1.0] {
             let turn = Quat::from_rotation_z(s * 0.45);
-            let mid = Vec3::new(s * len * 0.42, y0 + y, z + 0.001);
+            let mid = Vec3::new(s * len * 0.42, y0 + y, z + 0.001 + proud(s));
             let size = Vec3::new(len, 0.07, 0.004);
             let inner = mid - turn * Vec3::X * (s * len * 0.5);
             grow(lib, inner, mid, size, turn, (lit + 0.6 + k as f32 * 0.4, 0.9));
-            let tip = Vec3::new(s * len * 0.82, y0 + y + len * 0.36, z + 0.002);
+            let tip = Vec3::new(s * len * 0.82, y0 + y + len * 0.36, z + 0.002 + proud(s));
             let diamond = Vec3::new(0.16, 0.16, 0.004);
             grow(lib, tip, tip, diamond, Quat::from_rotation_z(FRAC_PI_4), leaf(k));
             let glints = Sparks {
@@ -917,10 +920,12 @@ fn chronicle(lib: &mut Library, f: &RoomFrame) {
         dark,
     );
     at.part(lib, desk, Vec3::new(0.9, 0.05, 0.6), slope, kind::WOOD, wood);
+    // A lip along its foot, running a centimetre past it at either end, so its ends
+    // don't lie in the desk's.
     at.part(
         lib,
         desk + slope * Vec3::new(0.0, 0.03, 0.31),
-        Vec3::new(0.9, 0.06, 0.03),
+        Vec3::new(0.92, 0.06, 0.03),
         slope,
         kind::WOOD,
         dark,

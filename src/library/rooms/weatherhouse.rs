@@ -298,12 +298,14 @@ fn near_wall(lib: &mut Library, frame: &RoomFrame) {
             lib.decor(isobar.at(sheet(cu, cv), face, kind::PLAIN, ink));
         }
     }
-    // A front: a line across with teeth along it, inked over the rings.
+    // A front: a line across with teeth along it, inked over the rings. Its lengths
+    // overlap at their joints, so every other one (with its tooth) is 2 mm prouder.
     for k in 0..7 {
         let u = -1.5 + k as f32 * 0.45;
+        let out = n * (0.003 + 0.002 * (k % 2) as f32);
         let (p, q) = (
-            sheet(u, -0.75 + 0.18 * libm::sinf(u * 1.3)) + n * 0.003,
-            sheet(u + 0.45, -0.75 + 0.18 * libm::sinf((u + 0.45) * 1.3)) + n * 0.003,
+            sheet(u, -0.75 + 0.18 * libm::sinf(u * 1.3)) + out,
+            sheet(u + 0.45, -0.75 + 0.18 * libm::sinf((u + 0.45) * 1.3)) + out,
         );
         rod_flat(lib, p, q, n, 0.016, rgba([0.2, 0.25, 0.6], 1.0));
         let mid = (p + q) * 0.5 + Vec3::Y * 0.05;
@@ -379,12 +381,13 @@ fn barometer(lib: &mut Library, c: Vec3, n: Vec3, seed: f32) {
         boss.sized(Vec3::new(0.035, 0.012, 0.035))
             .inst(c + n * 0.062, flat, kind::METAL, rgba(BRASS, 1.0)),
     );
-    // The neck, its thermometer, and a finial.
+    // The neck, its thermometer, and a finial. The neck stands 2 mm proud of the case,
+    // which its foot overlaps.
     let neck = c + Vec3::Y * 0.52;
     lib.decor(Inst::new(
-        neck + n * 0.02,
+        neck + n * 0.021,
         face,
-        Vec3::new(0.12, 0.62, 0.04),
+        Vec3::new(0.12, 0.62, 0.042),
         kind::WOOD,
         wood,
         0,

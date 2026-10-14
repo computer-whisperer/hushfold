@@ -134,22 +134,24 @@ fn pew_end(lib: &mut Library, frame: &RoomFrame, s: f32, o: f32, cat: usize) {
         kind::WOOD,
         [0.2, 0.1, 0.045],
     ));
-    let at = |u: f32, v: f32| frame.at(s * (AISLE + 0.012), o + u, v);
+    // Each line `proud` of the others toward the aisle: the arms bend at their elbows,
+    // and their upper halves stand 2 mm proud of the lower where the two overlap.
+    let at = |u: f32, v: f32, proud: f32| frame.at(s * (AISLE + 0.012 - proud), o + u, v);
     let gilt = rgba(GILT, 1.0);
-    let line = |lib: &mut Library, p: (f32, f32), q: (f32, f32), w: f32| {
-        rod(lib, at(p.0, p.1), at(q.0, q.1), w, w, kind::METAL, gilt);
+    let line = |lib: &mut Library, p: (f32, f32), q: (f32, f32), w: f32, proud: f32| {
+        rod(lib, at(p.0, p.1, proud), at(q.0, q.1, proud), w, w, kind::METAL, gilt);
     };
-    line(lib, (-0.12, 1.45), (0.12, 1.45), 0.035);
+    line(lib, (-0.12, 1.45), (0.12, 1.45), 0.035, 0.0);
     for m in [-1.0f32, 1.0] {
-        line(lib, (m * 0.09, 1.45), (m * 0.2, 1.75), 0.03);
-        line(lib, (m * 0.2, 1.75), (m * 0.13, 2.08), 0.03);
+        line(lib, (m * 0.09, 1.45), (m * 0.2, 1.75), 0.03, 0.0);
+        line(lib, (m * 0.2, 1.75), (m * 0.13, 2.08), 0.03, 0.002);
     }
-    line(lib, (-0.17, 2.0), (0.17, 2.0), 0.025);
+    line(lib, (-0.17, 2.0), (0.17, 2.0), 0.025, 0.0);
     let lit = |u: f32, v: f32| frame.at(s * (AISLE + 0.006), o + u, v);
     let mut strings = Vec::new();
     for k in 0..4 {
         let u = -0.075 + k as f32 * 0.05;
-        line(lib, (u, 1.47), (u, 1.99), 0.006);
+        line(lib, (u, 1.47), (u, 1.99), 0.006, 0.0);
         strings.push((lit(u, 1.47), lit(u, 1.99)));
     }
     strung(lib, Finish::Category(cat), &strings, 0.3, None);
@@ -382,7 +384,9 @@ fn violin(lib: &mut Library, h: &Hung) {
         kind::WOOD,
         rgba(DARK_WOOD, 1.0),
     );
-    h.put(lib, [0.0, 0.5, 0.012], [0.03, 0.08, 0.035], 0.0, kind::WOOD, body);
+    // The pegbox a millimetre wider each side than the neck it overlaps, so their sides
+    // don't share planes.
+    h.put(lib, [0.0, 0.5, 0.012], [0.032, 0.08, 0.035], 0.0, kind::WOOD, body);
     let curl = scroll(lib, 0.022);
     h.shaped(lib, curl, [0.0, 0.535, 0.012], Quat::IDENTITY, kind::WOOD, body);
     h.put(lib, [0.0, -0.08, 0.03], [0.07, 0.012, 0.02], 0.0, kind::WOOD, body);
@@ -1479,10 +1483,12 @@ fn double_bass(lib: &mut Library, frame: &RoomFrame, a: f32, o: f32) {
         EBONY,
         0,
     ));
+    // The pegbox 2 mm wider each side than the neck it overlaps, so their sides don't
+    // share planes.
     lib.decor(Inst::new(
         at(0.0, 1.82, 0.03),
         q,
-        Vec3::new(0.07, 0.16, 0.08),
+        Vec3::new(0.074, 0.16, 0.08),
         kind::WOOD,
         body,
         0,

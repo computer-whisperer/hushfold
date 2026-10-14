@@ -1145,8 +1145,10 @@ fn sofa(lib: &mut Library, frame: &RoomFrame, a: f32, o: f32) -> Touchable {
             kind::CLOTH,
             UPHOLSTERY,
         ));
-        lib.decor(roll.sized(Vec3::new(0.22, 2.0 * hd + 0.02, 0.22)).inst(
-            frame.at(x, o + 0.01, 0.63),
+        // The roll runs past the arm at either end, two centimetres at the front and one
+        // at the back, so its ends don't lie in the arm's.
+        lib.decor(roll.sized(Vec3::new(0.22, 2.0 * hd + 0.03, 0.22)).inst(
+            frame.at(x, o + 0.005, 0.63),
             along,
             kind::CLOTH,
             rgba(UPHOLSTERY, 1.0),

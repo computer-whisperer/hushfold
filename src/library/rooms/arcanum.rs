@@ -617,10 +617,12 @@ fn lectern(lib: &mut Library, f: &RoomFrame, s: f32, o: f32, k: usize) {
     let slope = Quat::from_rotation_x(0.45);
     let desk = Vec3::Y * 1.05;
     at.part(lib, desk, Vec3::new(0.66, 0.05, 0.5), slope, kind::WOOD, wood);
+    // An iron lip along its foot, running a centimetre past it at either end, so its
+    // ends don't lie in the desk's.
     at.part(
         lib,
         desk + slope * Vec3::new(0.0, 0.04, 0.26),
-        Vec3::new(0.66, 0.08, 0.03),
+        Vec3::new(0.68, 0.08, 0.03),
         slope,
         kind::METAL,
         IRON,

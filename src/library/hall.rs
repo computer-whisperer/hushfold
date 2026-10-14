@@ -533,13 +533,23 @@ impl Library {
         let mut zs = vec![-HALL_Z + 0.22];
         zs.extend(BEAMS_Z);
         zs.push(HALL_Z - 0.22);
-        let y = HALL_H - 0.004;
+        // The stars' middles; the lines over them, just under the ceiling.
+        let y = HALL_H - 0.006;
         let gilt = rgba(GILT, 1.0);
-        // A four-pointed star: two crossed bars.
-        let star = |lib: &mut Self, p: Vec3, s: f32, turn: f32, kind: u32, color: [f32; 4]| {
-            for q in [0.0, FRAC_PI_2] {
+        // The stars put up so far: each one's middle, size and height.
+        let mut hung: Vec<(Vec2, f32, f32)> = Vec::new();
+        // A four-pointed star `s` across: two crossed bars, the second 2 mm under the
+        // first, so their undersides don't share a plane where they cross; and 4 mm
+        // under any star put up before it that it might overlap.
+        let mut star = |lib: &mut Self, p: Vec2, s: f32, turn: f32, kind: u32, color: [f32; 4]| {
+            let at = (hung.iter())
+                .filter(|&&(q, r, _)| q.distance(p) < (r + s) * 0.5)
+                .fold(y, |at, &(_, _, h)| at.min(h - 0.004));
+            hung.push((p, s, at));
+            for (q, drop) in [(0.0, 0.0), (FRAC_PI_2, 0.002)] {
                 let rot = Quat::from_rotation_y(turn + q);
-                lib.decor(Inst::new(p, rot, Vec3::new(s, 0.006, s * 0.22), kind, color, 0));
+                let c = Vec3::new(p.x, at - drop, p.y);
+                lib.decor(Inst::new(c, rot, Vec3::new(s, 0.006, s * 0.22), kind, color, 0));
             }
         };
         let mut i = 0u64;
@@ -551,7 +561,7 @@ impl Library {
                 let (z0, z1) = (bz[0] + 0.4, bz[1] - 0.4);
                 let n = ((x1 - x0) * (z1 - z0) * 0.5) as usize + r.gen_range(0..3);
                 for _ in 0..n {
-                    let p = Vec3::new(r.gen_range(x0..x1), y, r.gen_range(z0..z1));
+                    let p = Vec2::new(r.gen_range(x0..x1), r.gen_range(z0..z1));
                     let turn = FRAC_PI_4 + r.gen_range(-0.2..0.2);
                     star(self, p, r.gen_range(0.08..0.17), turn, kind::METAL, gilt);
                 }
@@ -570,22 +580,17 @@ impl Library {
                 for &p in &pts {
                     let glow = r.gen_range(2.5..5.0);
                     let s = r.gen_range(0.12..0.2);
-                    star(
-                        self,
-                        Vec3::new(p.x, y, p.y),
-                        s,
-                        FRAC_PI_4,
-                        kind::CRYSTAL,
-                        [0.75, 0.85, 1.0, glow],
-                    );
+                    star(self, p, s, FRAC_PI_4, kind::CRYSTAL, [0.75, 0.85, 1.0, glow]);
                 }
-                for w in pts.windows(2) {
+                // The lines over the stars, in three layers 2 mm apart in turn: those
+                // either side of a star may overlap, and the constellation cross itself.
+                for (k, w) in pts.windows(2).enumerate() {
                     let d = w[1] - w[0];
                     let mid = (w[0] + w[1]) * 0.5;
                     let rot = Quat::from_rotation_y(libm::atan2f(-d.y, d.x));
                     let line = Vec3::new(d.length() - 0.12, 0.004, 0.018);
                     self.decor(Inst::new(
-                        Vec3::new(mid.x, y + 0.001, mid.y),
+                        Vec3::new(mid.x, y + 0.001 + 0.002 * (k % 3) as f32, mid.y),
                         rot,
                         line,
                         kind::METAL,
@@ -1011,12 +1016,13 @@ impl Library {
         for k in 0..r.gen_range(3..6) {
             let th = r.gen_range(0.1..0.22);
             let x = r.gen_range(-w * 0.45..w * 0.45);
-            let at = Vec3::new(x, y - h * 0.3 + th * 0.4, 0.04 + 0.001 * k as f32);
+            let at = Vec3::new(x, y - h * 0.3 + th * 0.4, 0.04 + 0.002 * k as f32);
             let tree = rgba([0.02, 0.035, 0.03], 1.0);
             let lean = r.gen_range(-0.04..0.04);
             self.mounted(m, at, Vec3::new(th * 0.28, th, 0.002), lean, kind::PLAIN, tree);
-            // A cypress's point.
-            let tip = at + Vec3::new(0.0, th * 0.5, 0.0);
+            // A cypress's point, a millimetre in front of its trunk (and behind the next
+            // tree's).
+            let tip = at + Vec3::new(0.0, th * 0.5, 0.001);
             let side = th * 0.2;
             self.mounted(
                 m,
@@ -1902,8 +1908,10 @@ impl Library {
         // middle (the crescent's, as the gilt one's, cut by the field's disc before it).
         let glow = [1.0, 0.7, 0.3, 0.9];
         let mut kindles = vec![self.disc_inst(m, moon + Vec3::Z * 0.0065, (0.26, 0.002), kind::CRYSTAL, glow)];
+        // The right-hand page stands 2 mm proud of the left, where they overlap at the
+        // spine.
         for s in [-1.0f32, 1.0] {
-            let page = Vec3::new(s * 0.25, y - 0.3, 0.068);
+            let page = Vec3::new(s * 0.25, y - 0.3, 0.068 + 0.001 * (s + 1.0));
             self.mounted(m, page, Vec3::new(0.46, 0.3, 0.01), s * 0.18, kind::METAL, gilt);
             let lit = page + Vec3::Z * 0.0065;
             kindles.push(m.boxed(lit, Vec3::new(0.46, 0.3, 0.002), s * 0.18, kind::CRYSTAL, glow));
@@ -2192,7 +2200,9 @@ impl Library {
         ));
         let board = Vec3::new(0.8, 0.04, 0.56);
         self.decor(Inst::new(desk_at, desk, board, kind::WOOD, walnut, 0));
-        let lip = Vec3::new(0.8, 0.06, 0.03);
+        // The lip runs a centimetre past the board at either end, so its ends don't lie
+        // in the board's.
+        let lip = Vec3::new(0.82, 0.06, 0.03);
         self.decor(Inst::new(
             on_desk(Vec3::new(0.0, 0.04, 0.27)),
             desk,
@@ -2242,15 +2252,17 @@ impl Library {
                 self.decor(Inst::new(at, lie, Vec3::new(len, 0.003, 0.012), kind::CRYSTAL, glow, 0));
             }
         }
-        // A ribbon down the gutter and over the end of the pages.
+        // A ribbon down the gutter and over the end of the pages, a millimetre wider
+        // each side over the end, so its edges there don't lie in the planes of those
+        // along the gutter where the two overlap.
         let red = [0.5, 0.06, 0.06, 1.0];
-        for (a, b) in [
-            (Vec3::new(0.0, 0.032, 0.06), Vec3::new(0.0, 0.032, 0.23)),
-            (Vec3::new(0.0, 0.032, 0.23), Vec3::new(0.0, -0.018, 0.255)),
+        for (a, b, w) in [
+            (Vec3::new(0.0, 0.032, 0.06), Vec3::new(0.0, 0.032, 0.23), 0.025),
+            (Vec3::new(0.0, 0.032, 0.23), Vec3::new(0.0, -0.018, 0.255), 0.027),
         ] {
             let d = b - a;
             let lie = desk * Quat::from_rotation_x(libm::atan2f(-d.y, d.z));
-            let size = Vec3::new(0.025, 0.003, d.length() + 0.004);
+            let size = Vec3::new(w, 0.003, d.length() + 0.004);
             self.decor(Inst::new(top((a + b) * 0.5), lie, size, kind::CLOTH, red, 0));
         }
         // A leaf turning over from one side to the other and back, resting a while

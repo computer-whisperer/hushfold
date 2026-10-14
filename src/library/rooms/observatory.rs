@@ -235,8 +235,11 @@ fn chart(lib: &mut Library, c: Vec3, n: Vec3, seed: u32) {
             [ink[0], ink[1], ink[2]],
         ));
     }
+    // Each line 2 mm proud of the one before, as they overlap at the stars they meet
+    // at, and may cross.
     for k in 0..4 {
-        rod(lib, pts[k], pts[k + 1], 0.008, 0.008, kind::PLAIN, ink);
+        let out = n * 0.002 * k as f32;
+        rod(lib, pts[k] + out, pts[k + 1] + out, 0.008, 0.008, kind::PLAIN, ink);
     }
     let hoop = band(
         lib,
@@ -696,11 +699,12 @@ fn orrery(lib: &mut Library, frame: &RoomFrame) {
         }
     }
     let flat = (Vec3::X, Vec3::Z);
+    // The ring stands 2 mm proud of the line, whose ends run under it.
     let inlay = band(
         lib,
-        base + up * 0.004,
+        base + up * 0.005,
         flat,
-        (1.25, 0.04, 0.008),
+        (1.25, 0.04, 0.01),
         kind::METAL,
         rgba(gold, 1.0),
     );
@@ -710,7 +714,7 @@ fn orrery(lib: &mut Library, frame: &RoomFrame) {
     // stays.
     let room = Finish::Room(frame.dept);
     let lit = [GOLD_LIGHT[0], GOLD_LIGHT[1], GOLD_LIGHT[2], 0.6];
-    let rim = base + up * 0.00825;
+    let rim = base + up * 0.01025;
     let ring = band(lib, rim, flat, (1.25, 0.02, 0.0025), kind::EMISSIVE, lit);
     lib.waiting(rim, Awaits::new(room, Change::grows(0.6)).over(1.2), [ring]);
     for (o0, o1, from) in [
