@@ -1025,10 +1025,10 @@ mod tests {
     /// The flat faces of the opaque static pieces: a box's six, however it is turned,
     /// and a mesh's that lie in its bounds' planes (the ends of a cylinder, the foot of
     /// a lathe).
-    fn faces(lib: &Library) -> Vec<Face> {
+    fn faces(lib: &Library, pieces: &[Inst]) -> Vec<Face> {
         let meshes: Vec<_> = lib.meshes.iter().map(bound_faces).collect();
         let mut out = Vec::new();
-        for (of, i) in lib.static_insts.iter().enumerate() {
+        for (of, i) in pieces.iter().enumerate() {
             let (c, q, s) = (Vec3::from(i.pos), Quat::from_array(i.rot), Vec3::from(i.scale));
             let mut add = |e: Vec3, pts: &[Vec3]| {
                 let n = (q * e).normalize();
@@ -1088,9 +1088,52 @@ mod tests {
         out
     }
 
-    /// Faces of opaque static pieces that lie in the same plane, facing the same way,
-    /// overlapping where they can be seen from inside the library: each drawn through
-    /// the other, as the depth buffer can't tell them apart.
+    /// How far out of a shared patch the way must be clear for it to be seen.
+    const OPEN: f32 = 0.5;
+
+    /// Whether a ray from `p` along `d` (unit) meets piece `i` within `len` (or starts
+    /// inside it): a box only, as a mesh's bounds are only its faces where it is flat.
+    fn meets(i: &Inst, p: Vec3, d: Vec3, len: f32) -> bool {
+        if i.mesh != mesh::BOX {
+            return false;
+        }
+        let q = Quat::from_array(i.rot).inverse();
+        let (o, v) = (q * (p - Vec3::from(i.pos)), q * d);
+        let half = Vec3::from(i.scale) * 0.5;
+        let (t0, t1) = ((-half - o) / v, (half - o) / v);
+        let (near, far) = (t0.min(t1).max_element(), t0.max(t1).min_element());
+        near <= far && far >= 0.0 && near <= len
+    }
+
+    /// The opaque pieces as they stand at rest (nothing finished), and with every part
+    /// of the library long finished: the static ones, and the movers' parts, posed.
+    fn moments(lib: &Library) -> [Vec<Inst>; 2] {
+        let never = |_: Finish| None;
+        let long_ago = |_: Finish| Some(1.0e5);
+        let pose = |since: motion::Since| {
+            let now = motion::Now::at(0.0, since);
+            let mut pieces = lib.static_insts.clone();
+            for (m, mover) in lib.movers.iter().enumerate() {
+                let pose = motion::pose_of(&lib.movers, m as u32, &now);
+                let parts = &lib.moving_insts[mover.parts.start as usize..mover.parts.end as usize];
+                if pose.shown() {
+                    pieces.extend(
+                        parts
+                            .iter()
+                            .filter(|i| !kind::translucent(i.kind))
+                            .map(|i| pose.inst(i)),
+                    );
+                }
+            }
+            pieces
+        };
+        [pose(&never), pose(&long_ago)]
+    }
+
+    /// Faces of opaque pieces that lie in the same plane, facing the same way,
+    /// overlapping where they can be seen from inside the library, at rest or with
+    /// everything finished: each drawn through the other, as the depth buffer can't
+    /// tell them apart.
     fn coplanar(layout: Layout) -> Vec<String> {
         let lib = Library::generate(layout, 7);
         let boxes: Vec<(Vec3, Vec3)> = (lib.static_insts.iter())
@@ -1098,59 +1141,73 @@ mod tests {
             .filter_map(|i| i.axis_box())
             .collect();
         let air = Air::new(&boxes, lib.spawn.0 + Vec3::Y * 1.0);
-        let inside = |i: &Inst, p: Vec3| {
-            let l = Quat::from_array(i.rot).inverse() * (p - Vec3::from(i.pos));
-            i.mesh == mesh::BOX && (l.abs() * 2.0).cmplt(Vec3::from(i.scale)).all()
-        };
         // Sorted by which way they face, then by their planes' offsets, so faces that
         // might share a plane are together.
         let key = |n: Vec3| (n * 1000.0).round().to_array().map(|v| v as i32);
-        let mut faces = faces(&lib);
-        faces.sort_by(|a, b| key(a.n).cmp(&key(b.n)).then(a.d.total_cmp(&b.d)));
         let mut out = Vec::new();
-        for (i, a) in faces.iter().enumerate() {
-            let (u, v) = a.n.any_orthonormal_pair();
-            let flat = |f: &Face| f.pts.iter().map(|&p| Vec2::new(p.dot(u), p.dot(v))).collect::<Vec<_>>();
-            let bound = |p: &[Vec2]| (p.iter()).fold((Vec2::MAX, Vec2::MIN), |(lo, hi), &q| (lo.min(q), hi.max(q)));
-            let pa = flat(a);
-            let (alo, ahi) = bound(&pa);
-            let near = faces[i + 1..]
-                .iter()
-                .take_while(|b| key(b.n) == key(a.n) && b.d - a.d < 0.0005);
-            for b in near.filter(|b| b.of != a.of && b.n.dot(a.n) > 0.99999) {
-                let pb = flat(b);
-                let (blo, bhi) = bound(&pb);
-                if (alo.max(blo)).cmpge(ahi.min(bhi) - Vec2::splat(0.002)).any() {
-                    continue;
-                }
-                let both = overlap(&pa, &pb);
-                let (lo, hi) = bound(&both);
-                if both.len() < 3 || area2(&both).abs() < 2.0 * 4e-6 || (hi - lo).min_element() < 0.002 {
-                    continue;
-                }
-                // Seen if the space just in front of the shared patch can be reached.
-                let mid = both.iter().sum::<Vec2>() / both.len() as f32;
-                let c = u * mid.x + v * mid.y + a.n * a.d;
-                let q = c + a.n * 0.001;
-                let covered =
-                    (lib.static_insts.iter().enumerate()).any(|(k, i)| k != a.of && k != b.of && inside(i, q));
-                if air.at(c + a.n * 1.01 * VOX) && !covered {
-                    let (ia, ib) = (&lib.static_insts[a.of], &lib.static_insts[b.of]);
-                    out.push(format!(
-                        "{layout:?} kinds {}/{} meshes {}/{} facing {:.2} at {:.2} size {:.3}x{:.3}",
-                        ia.kind,
-                        ib.kind,
-                        ia.mesh,
-                        ib.mesh,
-                        a.n,
-                        c,
-                        hi.x - lo.x,
-                        hi.y - lo.y,
-                    ));
+        for pieces in moments(&lib) {
+            let mut faces = faces(&lib, &pieces);
+            faces.sort_by(|a, b| key(a.n).cmp(&key(b.n)).then(a.d.total_cmp(&b.d)));
+            for (i, a) in faces.iter().enumerate() {
+                let (u, v) = a.n.any_orthonormal_pair();
+                let flat = |f: &Face| f.pts.iter().map(|&p| Vec2::new(p.dot(u), p.dot(v))).collect::<Vec<_>>();
+                let bound = |p: &[Vec2]| (p.iter()).fold((Vec2::MAX, Vec2::MIN), |(lo, hi), &q| (lo.min(q), hi.max(q)));
+                let pa = flat(a);
+                let (alo, ahi) = bound(&pa);
+                let near = faces[i + 1..]
+                    .iter()
+                    .take_while(|b| key(b.n) == key(a.n) && b.d - a.d < 0.0005);
+                for b in near.filter(|b| b.of != a.of && b.n.dot(a.n) > 0.99999) {
+                    let pb = flat(b);
+                    let (blo, bhi) = bound(&pb);
+                    if (alo.max(blo)).cmpge(ahi.min(bhi) - Vec2::splat(0.002)).any() {
+                        continue;
+                    }
+                    let both = overlap(&pa, &pb);
+                    let (lo, hi) = bound(&both);
+                    if both.len() < 3 || area2(&both).abs() < 2.0 * 4e-6 || (hi - lo).min_element() < 0.002 {
+                        continue;
+                    }
+                    // Seen if, from its middle or near a corner, just in front of the
+                    // shared patch is in no other box, and either the space a voxel
+                    // out can be reached from the spawn, or the way out along its normal
+                    // is clear of boxes for `OPEN` to space that can (a voxel out may
+                    // be shut by a ceiling or a wall close by).
+                    let mid = both.iter().sum::<Vec2>() / both.len() as f32;
+                    let world = |p: Vec2| u * p.x + v * p.y + a.n * (a.d + 0.001);
+                    let c = world(mid);
+                    let from = std::iter::once(c).chain(both.iter().map(|&p| world(p.lerp(mid, 0.25))));
+                    let blocked = |p: Vec3, len: f32| {
+                        (pieces.iter().enumerate()).any(|(k, i)| k != a.of && k != b.of && meets(i, p, a.n, len))
+                    };
+                    let seen = |p: Vec3| {
+                        !blocked(p, 0.0)
+                            && (air.at(p + a.n * 1.01 * VOX) || (air.at(p + a.n * OPEN) && !blocked(p, OPEN)))
+                    };
+                    if from.into_iter().any(seen) {
+                        let (ia, ib) = (&pieces[a.of], &pieces[b.of]);
+                        out.push(format!(
+                            "{layout:?} kinds {}/{} meshes {}/{} facing {:.2} at {:.2} size {:.3}x{:.3}: \
+                             pieces at {:.3?} and {:.3?}, {:.3?} and {:.3?} across",
+                            ia.kind,
+                            ib.kind,
+                            ia.mesh,
+                            ib.mesh,
+                            a.n,
+                            c,
+                            hi.x - lo.x,
+                            hi.y - lo.y,
+                            ia.pos,
+                            ib.pos,
+                            ia.scale,
+                            ib.scale,
+                        ));
+                    }
                 }
             }
         }
         out.sort();
+        out.dedup();
         out
     }
 
