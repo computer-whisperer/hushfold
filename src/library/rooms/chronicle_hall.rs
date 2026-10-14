@@ -837,12 +837,13 @@ fn banner(lib: &mut Library, f: &RoomFrame, (a, o): (f32, f32), k: usize, passed
     let mut put = |p: Vec3, size: Vec3, q: Quat| {
         lib.moving(m, Inst::new(at.at + at.q * p, at.q * q, size, kind::CLOTH, charge, 0));
     };
+    // Where a charge's pieces overlap, the second stands 2 mm proud of the first.
     match k % 3 {
         // A chevron.
         0 => {
             for x in [-1.0f32, 1.0] {
                 put(
-                    Vec3::new(x * 0.2, ym - 0.05, z),
+                    Vec3::new(x * 0.2, ym - 0.05, z + 0.001 * (x + 1.0)),
                     Vec3::new(0.56, 0.12, 0.008),
                     Quat::from_rotation_z(-x * 0.7),
                 );
@@ -852,7 +853,7 @@ fn banner(lib: &mut Library, f: &RoomFrame, (a, o): (f32, f32), k: usize, passed
         1 => {
             put(Vec3::new(0.0, ym, z), Vec3::new(0.12, 1.2, 0.008), Quat::IDENTITY);
             put(
-                Vec3::new(0.0, ym + 0.15, z),
+                Vec3::new(0.0, ym + 0.15, z + 0.002),
                 Vec3::new(w - 0.1, 0.12, 0.008),
                 Quat::IDENTITY,
             );

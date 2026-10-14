@@ -1722,9 +1722,11 @@ fn ceiling(lib: &mut Library, frame: &RoomFrame) {
                 period: 5.0 + 2.5 * f,
             };
             let m = lib.mover(tie, stir, f * 7.0, None);
+            // Two sprays crossed, the second a centimetre shorter, so their feet don't
+            // share a plane where they cross.
             for k in 0..2 {
                 let q = Quat::from_rotation_y(spin + k as f32 * FRAC_PI_2);
-                let i = spray.sized(Vec3::new(0.18, len + 0.04, 0.01)).at(
+                let i = spray.sized(Vec3::new(0.18, len + 0.04 - 0.01 * k as f32, 0.01)).at(
                     tie - Vec3::Y * 0.02,
                     q,
                     kind::FRET,

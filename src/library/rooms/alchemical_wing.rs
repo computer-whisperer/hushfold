@@ -1283,11 +1283,16 @@ fn transmutation(lib: &mut Library, frame: &RoomFrame) {
             [ring],
         );
     }
+    // The sides stand proud of the circles, and of the sides they overlap at their
+    // corners (where a triangle's corner meets the square's side, too), so that no two
+    // share a top: the square's 4 mm and 2 mm in turn, the triangle's 2, 4 and 6 mm.
     for (k, &(from, to)) in sides.iter().enumerate() {
-        let (from, to) = (from.with_y(flush.y), to.with_y(flush.y));
+        let steps = if k < 4 { 2 - k % 2 } else { k - 3 };
+        let proud = 0.002 * steps as f32;
+        let (from, to) = (from.with_y(flush.y + proud * 0.5), to.with_y(flush.y + proud * 0.5));
         let d = (to - from).normalize();
         let rot = Quat::from_mat3(&Mat3::from_cols(Vec3::Y.cross(d), Vec3::Y, d));
-        let size = Vec3::new(0.04, 0.0025, from.distance(to) + 0.04);
+        let size = Vec3::new(0.04, 0.0025 + proud, from.distance(to) + 0.04);
         let strip = Inst::new((from + to) * 0.5, rot, size, kind::EMISSIVE, gold, 0);
         let delay = if k < 4 {
             4.6 + 0.35 * k as f32

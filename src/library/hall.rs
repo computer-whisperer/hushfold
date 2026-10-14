@@ -906,8 +906,10 @@ impl Library {
         ] {
             parts.push(self.disc_inst(m, at, (r, 0.012), kind::CLOTH, c));
         }
+        // The book's right-hand page stands 2 mm proud of the left, where they overlap at
+        // the spine.
         for side in [-1.0f32, 1.0] {
-            let page = centre + Vec3::new(side * 0.22, -0.3, 0.012);
+            let page = centre + Vec3::new(side * 0.22, -0.3, 0.012 + 0.001 * (side + 1.0));
             let size = Vec3::new(0.4, 0.26, 0.012);
             parts.push(m.boxed(page, size, side * 0.2, kind::CLOTH, rgba(CREAM, 1.0)));
         }
@@ -1047,9 +1049,11 @@ impl Library {
         let sea = Vec3::new(sea_c.x, sea_c.y, 0.038);
         let sea_size = Vec3::new(sea_half.x * 2.0, sea_half.y * 2.0, 0.006);
         parts.push(m.boxed(sea, sea_size, 0.0, kind::PARCHMENT, rgba([0.3, 0.38, 0.36], 1.0)));
-        // Rhumb lines out from the rose to the edges of the sea.
+        // Rhumb lines out from the rose to the edges of the sea, 2 mm over it, starting
+        // 4 cm out, under the rose's boss, so that they don't overlap where they meet.
         let rose = Vec2::new(1.2, y - 0.85);
         let ink = rgba([0.17, 0.2, 0.18], 1.0);
+        let from = 0.04;
         for k in 0..16 {
             let a = k as f32 * TAU / 16.0 + 0.02;
             let d = Vec2::new(libm::cosf(a), libm::sinf(a));
@@ -1061,11 +1065,14 @@ impl Library {
                 }
             };
             let len = reach(rose.x, d.x, sea_c.x, sea_half.x).min(reach(rose.y, d.y, sea_c.y, sea_half.y));
-            let mid = rose + d * len * 0.5;
-            let line = Vec3::new(len, 0.008, 0.001);
-            parts.push(m.boxed(Vec3::new(mid.x, mid.y, 0.0415), line, a, kind::PARCHMENT, ink));
+            let mid = rose + d * (from + len) * 0.5;
+            let line = Vec3::new(len - from, 0.008, 0.001);
+            parts.push(m.boxed(Vec3::new(mid.x, mid.y, 0.0425), line, a, kind::PARCHMENT, ink));
         }
-        // Each land a cluster of patches, over a slightly larger, darker cluster for its coast.
+        // Each land a cluster of patches, over a slightly larger, darker cluster for its
+        // coast: the coasts in layers 2 mm apart over the lines, the patches in layers
+        // 2 mm apart over those, so that none lies in the plane of one it overlaps, even
+        // seen from across the hall.
         let mut r = StdRng::seed_from_u64(0x3a9);
         for (k, (cx, cy)) in [(-1.0f32, 0.45f32), (0.6, 0.3), (-0.3, -0.7)].into_iter().enumerate() {
             let patches: Vec<(Vec2, Vec2, f32)> = (0..7)
@@ -1077,12 +1084,12 @@ impl Library {
                 .collect();
             let coast = rgba([0.36, 0.27, 0.15], 1.0);
             for (j, &(at, size, spin)) in patches.iter().enumerate() {
-                let z = 0.0425 + 0.0005 * j as f32;
+                let z = 0.0448 + 0.002 * j as f32;
                 let edge = Vec3::new(size.x + 0.05, size.y + 0.05, 0.0004);
                 parts.push(m.boxed(Vec3::new(at.x, at.y, z), edge, spin, kind::PARCHMENT, coast));
             }
             for (j, &(at, size, spin)) in patches.iter().enumerate() {
-                let z = 0.047 + 0.0005 * j as f32;
+                let z = 0.0588 + 0.002 * j as f32;
                 let tint = rgba([0.62 - 0.04 * k as f32, 0.52 - 0.01 * j as f32, 0.31], 1.0);
                 let patch = Vec3::new(size.x, size.y, 0.0004);
                 parts.push(m.boxed(Vec3::new(at.x, at.y, z), patch, spin, kind::PARCHMENT, tint));
@@ -1740,9 +1747,11 @@ impl Library {
         let metal =
             |lib: &mut Self, min: Vec3, max: Vec3, rgb| lib.decor(Inst::minmax(fc + min, fc + max, kind::METAL, rgb));
         metal(self, Vec3::new(-2.2, 0.08, -1.56), Vec3::new(2.2, 0.2, -1.5), BRASS);
+        // Its rail runs a centimetre past the front at either end, so its ends don't lie
+        // in the front's.
         let i = self.pole_inst(
-            fc + Vec3::new(-2.2, 0.215, -1.53),
-            fc + Vec3::new(2.2, 0.215, -1.53),
+            fc + Vec3::new(-2.21, 0.215, -1.53),
+            fc + Vec3::new(2.21, 0.215, -1.53),
             0.035,
             kind::METAL,
             brass,

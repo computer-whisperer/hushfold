@@ -1074,7 +1074,9 @@ fn instrument_table(lib: &mut Library, frame: &RoomFrame, a: f32, o: f32) {
             0,
         ));
     }
-    // The snowflake under its bell: six spokes of ice, glowing, turning slowly.
+    // The snowflake under its bell: six spokes of ice, glowing, turning slowly. They are
+    // three bars crossed at its middle, each set 2 mm through the flake from the last,
+    // so they share no face there.
     let flake = on(-0.15, 0.55, 0.24);
     let face = Quat::from_mat3(&Mat3::from_cols(frame.across(), Vec3::Y, -frame.out()));
     let turning = lib.mover(
@@ -1091,7 +1093,7 @@ fn instrument_table(lib: &mut Library, frame: &RoomFrame, a: f32, o: f32) {
         lib.moving(
             turning,
             Inst::new(
-                flake,
+                flake + q * Vec3::Z * (0.002 * k as f32 - 0.002),
                 q,
                 Vec3::new(0.22, 0.018, 0.006),
                 kind::CRYSTAL,

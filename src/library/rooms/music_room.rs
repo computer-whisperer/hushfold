@@ -1028,7 +1028,8 @@ fn notes_ring(lib: &mut Library, frame: &RoomFrame) {
 /// Staves written along the floor either side of the carpet once the room is in order:
 /// their lines drawn out from the door toward the organ, and the bars and notes of a
 /// waltz coming as the lines reach them. Gilt and glowing glass laid flat, no more than
-/// 3 mm thick.
+/// 3 mm thick: the lines 1 mm, the bars and the notes' stems over them 3 mm, so their
+/// tops stand 2 mm apart where they cross.
 fn staves(lib: &mut Library, frame: &RoomFrame) {
     let fin = Finish::Room(frame.dept);
     let (o0, len, secs) = (17.6, 12.0, 3.2);
@@ -1058,7 +1059,7 @@ fn staves(lib: &mut Library, frame: &RoomFrame) {
                 frame,
                 (a - 0.006, a + 0.006),
                 (o0, o0 + len),
-                (0.0, 0.002),
+                (0.0, 0.001),
                 kind::METAL,
                 GILT,
             );
@@ -1096,7 +1097,7 @@ fn staves(lib: &mut Library, frame: &RoomFrame) {
                     frame,
                     span(a, a + s * reach),
                     (o + side - 0.006, o + side + 0.006),
-                    (0.0, 0.0025),
+                    (0.0, 0.003),
                     kind::CRYSTAL,
                     GLOW,
                 )
