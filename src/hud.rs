@@ -655,7 +655,7 @@ fn play(ctx: &egui::Context, g: &Game, hud: &Hud, aspect: f32) {
         });
 
     // ---- Bottom-left: active book card and armful.
-    egui::Area::new("arms".into())
+    let arms = egui::Area::new("arms".into())
         .anchor(Align2::LEFT_BOTTOM, [16.0, -16.0])
         .interactable(false)
         .show(ctx, |ui| {
@@ -739,53 +739,87 @@ fn play(ctx: &egui::Context, g: &Game, hud: &Hud, aspect: f32) {
                     );
                 }
             });
-        });
+        })
+        .response
+        .rect;
 
-    // ---- Bottom middle: the spells learned, by key, with what is left of their
-    // effect (gold) or how far they have recharged.
+    // ---- Bottom middle: the spells learned, by key, each its name over what is left
+    // of its effect (gold) or how far it has recharged. Under the crosshair where that
+    // clears the armful's card, else as near it as they fit right of the card, in as
+    // many rows as they need there.
     let learned: Vec<(usize, Upg)> = (SPELLS.iter().copied().enumerate())
         .filter(|&(_, u)| g.level(u) > 0)
         .collect();
     if !learned.is_empty() {
-        egui::Area::new("spells".into())
-            .anchor(Align2::CENTER_BOTTOM, [0.0, -64.0])
+        let id: egui::Id = "spells".into();
+        let (lo, hi) = (arms.right() + 12.0, screen.x - 16.0);
+        // As wide as they were last frame.
+        let wide = ctx.memory(|m| m.area_rect(id)).map_or(0.0, |r| r.width());
+        let left = (screen.x * 0.5 - wide * 0.5).min(hi - wide).max(lo);
+        egui::Area::new(id)
+            .anchor(Align2::LEFT_BOTTOM, [left, -64.0])
             .interactable(false)
             .show(ctx, |ui| {
-                ui.horizontal(|ui| {
-                    for (i, u) in learned {
-                        let (lasts, recharge) = spell_times(u, g.level(u));
-                        let (left, wait) = (g.spell_left[i], g.spell_wait[i]);
-                        // The one the pad's D-pad casts is ringed; the keys cast each by its number.
-                        let mut frame = panel_frame();
-                        if hud.spell_pick == Some(i) {
-                            frame = frame.stroke(Stroke::new(1.5_f32, GOLD));
-                        }
-                        frame.show(ui, |ui| {
-                            let ready = wait <= 0.0 || left > 0.0;
-                            let name = if hud.spell_pick.is_some() {
-                                upg_def(u).name.to_string()
-                            } else {
-                                format!("{}  {}", i + 1, upg_def(u).name)
-                            };
-                            ui.label(
-                                RichText::new(name)
-                                    .font(serif(14.0))
-                                    .color(if ready { INK } else { DIM }),
-                            );
-                            let (rect, _) = ui.allocate_exact_size(Vec2::new(96.0, 4.0), egui::Sense::hover());
-                            let (frac, col) = if left > 0.0 {
-                                (left / lasts, GOLD)
-                            } else {
-                                (1.0 - wait / recharge, if wait > 0.0 { DIM } else { GOLD })
-                            };
-                            let p = ui.painter();
-                            p.rect_filled(rect, 2.0, Color32::from_black_alpha(120));
-                            let mut fill = rect;
-                            fill.set_width(rect.width() * frac.clamp(0.0, 1.0));
-                            p.rect_filled(fill, 2.0, col);
-                        });
+                // The pad's D-pad casts the one picked; the keys cast each by its number.
+                let name = |i: usize, u: Upg| match hud.spell_pick {
+                    Some(_) => upg_def(u).name.to_string(),
+                    None => format!("{}  {}", i + 1, upg_def(u).name),
+                };
+                // How wide each one's bar (and so its frame's inside) is.
+                let bars: Vec<f32> = (learned.iter())
+                    .map(|&(i, u)| {
+                        let text = ui.painter().layout_no_wrap(name(i, u), serif(14.0), INK);
+                        text.size().x.max(96.0)
+                    })
+                    .collect();
+                let gap = ui.spacing().item_spacing.x;
+                let mut rows: Vec<Vec<usize>> = vec![Vec::new()];
+                let mut x = 0.0;
+                for (k, bar) in bars.iter().enumerate() {
+                    let w = bar + 20.0 + gap;
+                    let row = rows.last_mut().expect("a row");
+                    if !row.is_empty() && x + w > hi - left + gap {
+                        rows.push(Vec::new());
+                        x = 0.0;
                     }
-                });
+                    rows.last_mut().expect("a row").push(k);
+                    x += w;
+                }
+                for row in rows {
+                    ui.horizontal(|ui| {
+                        for k in row {
+                            let (i, u) = learned[k];
+                            let (lasts, recharge) = spell_times(u, g.level(u));
+                            let (left, wait) = (g.spell_left[i], g.spell_wait[i]);
+                            let mut frame = panel_frame();
+                            if hud.spell_pick == Some(i) {
+                                frame = frame.stroke(Stroke::new(1.5_f32, GOLD));
+                            }
+                            frame.show(ui, |ui| {
+                                ui.vertical(|ui| {
+                                    let ready = wait <= 0.0 || left > 0.0;
+                                    ui.label(RichText::new(name(i, u)).font(serif(14.0)).color(if ready {
+                                        INK
+                                    } else {
+                                        DIM
+                                    }));
+                                    let size = Vec2::new(bars[k], 4.0);
+                                    let (rect, _) = ui.allocate_exact_size(size, egui::Sense::hover());
+                                    let (frac, col) = if left > 0.0 {
+                                        (left / lasts, GOLD)
+                                    } else {
+                                        (1.0 - wait / recharge, if wait > 0.0 { DIM } else { GOLD })
+                                    };
+                                    let p = ui.painter();
+                                    p.rect_filled(rect, 2.0, Color32::from_black_alpha(120));
+                                    let mut fill = rect;
+                                    fill.set_width(rect.width() * frac.clamp(0.0, 1.0));
+                                    p.rect_filled(fill, 2.0, col);
+                                });
+                            });
+                        }
+                    });
+                }
             });
     }
 
