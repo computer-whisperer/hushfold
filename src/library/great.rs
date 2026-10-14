@@ -1215,11 +1215,18 @@ impl Library {
     /// Panelling on both sides of the flight on `side` rising from `y0` to `y1`: a rail
     /// along the slope under the stringer, a plinth, stiles between, and raised panels
     /// stepping up; and the same on the flight's high end, where it shows under the
-    /// floor it climbs to.
+    /// floor it climbs to. Pieces that overlap stand out from the stone by different
+    /// depths, so no two faces share a plane.
     fn stair_panelling(&mut self, side: Side, y0: f32, y1: f32) {
         let r = STAIR_HALF_RUN;
+        let rise = (y1 - y0) / (2.0 * r);
         // Just under the stringer, `a` along the flight.
-        let under = |a: f32| y0 + (y1 - y0) * (a + r) / (2.0 * r) - 0.22;
+        let under = |a: f32| y0 + rise * (a + r) - 0.22;
+        // The rail along the slope is 0.14 deep, square to the slope, and so is its
+        // foot's end: the rail starts where that end's upper corner meets the plinth's
+        // top, so it closes the gap between the plinth and the stringer.
+        let cos = 1.0 / (1.0 + rise * rise).sqrt();
+        let foot = -r + (0.2 + 0.22 + 0.07 * (1.0 - cos)) / rise;
         let start = -r + 1.5;
         let bays = 9;
         let pitch = (r - start) / bays as f32;
@@ -1258,13 +1265,17 @@ impl Library {
                 let depth = if i == bays { 0.04 } else { 0.045 };
                 wood(self, (a - 0.05, a + 0.05), depth, (y0 + 0.2, under(a) - 0.1), WALNUT);
             }
-            wood(self, (start - 0.05, r), 0.045, (y0, y0 + 0.2), WALNUT);
-            self.beam(along(start, -0.07, 0.045), along(r, -0.07, 0.045), 0.045, 0.14, WALNUT);
+            // The plinth from inside the stringer's foot; the rail over the stiles' tops.
+            wood(self, (-r + 0.15, r), 0.045, (y0, y0 + 0.2), WALNUT);
+            self.beam(along(foot, -0.07, 0.05), along(r, -0.07, 0.05), 0.05, 0.14, WALNUT);
+            // The ground: under the rail from its foot to the first stile, a bay's width
+            // under each panel, and a band along the slope behind those over the rest.
+            wood(self, (foot, start), 0.025, (y0 + 0.2, under(start) - 0.12), FRIEZE);
             for i in 0..bays {
                 let a = start + i as f32 * pitch;
                 wood(self, (a, a + pitch), 0.025, (y0 + 0.2, under(a) - 0.25), FRIEZE);
             }
-            self.beam(along(start, -0.45, 0.025), along(r, -0.45, 0.025), 0.025, 0.76, FRIEZE);
+            self.beam(along(start, -0.45, 0.02), along(r, -0.45, 0.02), 0.02, 0.76, FRIEZE);
         }
         // The high end, under the floor above.
         let head = y1 - SLAB;

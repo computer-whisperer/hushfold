@@ -776,11 +776,12 @@ fn bun_foot(lib: &mut Library, at: &Spot, p: Vec3) {
     lib.decor(bun.at(at.at + at.q * p, at.q, kind::WOOD, rgba(DARK_WOOD, 1.0)));
 }
 
-/// A seat's arm rolled over along its top, centred on `p` (in its frame), `len` long
-/// front to back.
+/// A seat's arm rolled over along its top, centred on `p` (in its frame), the arm
+/// `len` long front to back: the roll stands a centimetre proud of it at either end,
+/// so its ends don't lie in the arm's faces.
 fn rolled_arm(lib: &mut Library, at: &Spot, p: Vec3, len: f32, cloth: [f32; 4]) {
     let roll = lib.shape(Mesh::cylinder(24));
-    lib.decor(roll.sized(Vec3::new(0.15, len, 0.15)).inst(
+    lib.decor(roll.sized(Vec3::new(0.15, len + 0.02, 0.15)).inst(
         at.at + at.q * p,
         at.q * Quat::from_rotation_x(FRAC_PI_2),
         kind::CLOTH,

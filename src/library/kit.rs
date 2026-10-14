@@ -896,11 +896,14 @@ impl Library {
             // A stringer over the ends of the steps, stopping short of the floor above.
             // It has a moulding along its top edge and a bead along its bottom one.
             let end = r - 0.46;
+            // The moulding and the bead run a centimetre past its ends, so their ends
+            // don't lie in its end faces.
             let (lo, hi) = (at(-r, u_string, slope(-r) + 0.05), at(end, u_string, slope(end) + 0.05));
             self.beam(lo, hi, 0.07, 0.42, WALNUT);
-            let up = upright_frame((hi - lo).normalize()).y_axis;
-            self.beam(lo + up * 0.225, hi + up * 0.225, 0.1, 0.035, CASE_TRIM);
-            self.beam(lo - up * 0.22, hi - up * 0.22, 0.09, 0.03, CASE_TRIM);
+            let frame = upright_frame((hi - lo).normalize());
+            let (up, past) = (frame.y_axis, frame.x_axis * 0.01);
+            self.beam(lo + up * 0.225 - past, hi + up * 0.225 + past, 0.1, 0.035, CASE_TRIM);
+            self.beam(lo - up * 0.22 - past, hi - up * 0.22 + past, 0.09, 0.03, CASE_TRIM);
             // Balusters on every other tread, a handrail along the slope.
             let turned = self.baluster_shape();
             for k in (0..f.steps).step_by(2) {
