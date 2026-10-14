@@ -575,10 +575,13 @@ impl Game {
     /// back at once; else a tap posts the familiar riding longest at the floor aimed
     /// at, and a hold opens the chooser, which posts the kind chosen on release.
     pub(super) fn update_posting(&mut self, dt: f32, input: &Input, audio: &mut Audio) {
-        if input.post_pressed && self.posting.is_none() {
+        if input.post_pressed {
+            // Pressed while held: let go and pressed again within a frame.
+            if let Some(p) = self.posting.take() {
+                self.let_go(p, audio);
+            }
             if let Aim::Familiar(i) = self.aim {
-                self.recall(i);
-                audio.play_pitched(Sfx::Fold, 0.4, self.familiars[i].voice(i));
+                self.take_back(i, audio);
                 return;
             }
             self.posting = Some(Posting {
@@ -591,7 +594,7 @@ impl Game {
         let Some(mut p) = self.posting else { return };
         if !input.post_down {
             self.posting = None;
-            self.post_riding(p.open.then_some(p.choice), audio);
+            self.let_go(p, audio);
             return;
         }
         p.held += dt;
@@ -629,6 +632,39 @@ impl Game {
             })
     }
 
+    /// G let go: a tap at a posted familiar takes it back (as its tip says), else the
+    /// familiar riding longest, of the kind chosen if the chooser was open, is posted at
+    /// the floor aimed at.
+    fn let_go(&mut self, p: Posting, audio: &mut Audio) {
+        match self.aim {
+            Aim::Familiar(i) if !p.open => self.take_back(i, audio),
+            _ => self.post_riding(p.open.then_some(p.choice), audio),
+        }
+    }
+
+    /// Posted familiar `i` comes back to the shoulder.
+    fn take_back(&mut self, i: usize, audio: &mut Audio) {
+        self.recall(i);
+        audio.play_pitched(Sfx::Fold, 0.4, self.familiars[i].voice(i));
+    }
+
+    /// Where G would post a familiar: the open floor aimed at, near enough, past no
+    /// ward; or else why not.
+    fn post_spot(&self) -> Result<Vec3, &'static str> {
+        let at = self
+            .aimed_floor()
+            .ok_or("Aim at open floor nearby to post a familiar.")?;
+        if self.quieted(Magic::Familiars, at) {
+            return Err("The Arcanum's ward keeps familiars out until a quarter of the room is in order.");
+        }
+        Ok(at)
+    }
+
+    /// Why G would post no familiar where it is aimed, if it wouldn't.
+    pub fn post_refused(&self) -> Option<&'static str> {
+        self.post_spot().err()
+    }
+
     /// Post the familiar riding longest (of `role`, if given) at the floor aimed at.
     fn post_riding(&mut self, role: Option<Role>, audio: &mut Audio) {
         let Some(i) = self.longest_riding(role) else {
@@ -640,17 +676,14 @@ impl Game {
             self.hint = Some((msg.into(), 2.5));
             return;
         };
-        let Some(at) = self.aimed_floor() else {
-            self.hint = Some(("Aim at open floor nearby to post a familiar.".into(), 2.0));
-            audio.play(Sfx::Nope, 0.3);
-            return;
+        let at = match self.post_spot() {
+            Ok(at) => at,
+            Err(why) => {
+                self.hint = Some((why.into(), 2.5));
+                audio.play(Sfx::Nope, 0.3);
+                return;
+            }
         };
-        if self.quieted(Magic::Familiars, at) {
-            let msg = "The Arcanum's ward keeps familiars out until a quarter of the room is in order.";
-            self.hint = Some((msg.into(), 2.5));
-            audio.play(Sfx::Nope, 0.3);
-            return;
-        }
         self.post_familiar(i, at);
         audio.play_pitched(Sfx::Unfold, 0.3, self.familiars[i].voice(i));
     }
@@ -720,8 +753,12 @@ impl Game {
     }
 
     /// The floor where the crosshair points, within reach, as a free spot a familiar
-    /// can be posted at (one a walk away, past no closed gate).
+    /// can be posted at (one a walk away, past no closed gate); none behind a posted
+    /// familiar aimed at (G there takes it back).
     fn aimed_floor(&self) -> Option<Vec3> {
+        if let Aim::Familiar(_) = self.aim {
+            return None;
+        }
         let o = self.player.eye();
         let d = self.player.forward();
         let t = match self.aim {
@@ -760,7 +797,7 @@ impl Game {
     /// `REFRESH` seconds, what was found last shown meanwhile.
     pub(super) fn update_reach(&mut self) {
         let want = match (self.posting, self.aim) {
-            (Some(p), _) if p.open => self.aimed_floor().map(|at| (p.choice, None, at)),
+            (Some(p), _) if p.open => self.post_spot().ok().map(|at| (p.choice, None, at)),
             (_, Aim::Familiar(i)) => {
                 let f = &self.familiars[i];
                 f.post.as_ref().map(|post| (f.role, Some(i), post.at))
@@ -780,7 +817,7 @@ impl Game {
             self.finding = None;
         }
         if self.finding.is_none() && self.reach.as_ref().is_none_or(|r| self.time - r.when >= REFRESH) {
-            // Found again where it was, keeping the trial post's walks.
+            // Found again where it was (its trial post's walks kept).
             let at = self.reach.as_ref().map_or(at, |r| r.at);
             self.finding = Some(self.begin_finding(role, of, at));
         }
@@ -807,10 +844,19 @@ impl Game {
     /// moves): the loose books lying in its reach, nearest first.
     fn begin_finding(&mut self, role: Role, of: Option<usize>, at: Vec3) -> Finding {
         let level = self.lib.world.level_at(at);
-        if of.is_none() && self.trial.as_ref().is_none_or(|t| t.at != at) {
-            let mut field = self.nav.field();
-            self.nav.fill(&mut field, at);
-            self.trial = Some(Post { at, level, field });
+        if of.is_none() {
+            let mut trial = match self.trial.take() {
+                Some(t) if t.at == at => t,
+                _ => Post {
+                    at,
+                    level,
+                    field: self.nav.field(),
+                },
+            };
+            // Filled again if a gate has opened since (else it costs nothing), as a
+            // posted familiar's are each frame.
+            self.nav.fill(&mut trial.field, at);
+            self.trial = Some(trial);
         }
         let radius = WINGS[self.level(Upg::Wings) as usize].2;
         let mut near = self.loose.near(level, Vec2::new(at.x, at.z), radius, |_| true);
@@ -836,7 +882,8 @@ impl Game {
     fn find(&self, f: &mut Finding, post: &Post, budget: usize) -> bool {
         let end = f.near.len().min(f.next.saturating_add(budget));
         let r = &mut f.reach;
-        for &b in &f.near[f.next..end] {
+        // Not those gone since they were gathered (taken, scooped, thrown).
+        for &b in f.near[f.next..end].iter().filter(|&&b| self.loose.is_resting(b)) {
             match r.role {
                 Role::Shelver if self.shelver_files(post, b) => r.takes.push(b),
                 Role::Courier => {
@@ -1306,7 +1353,7 @@ impl Game {
         let c = r.role.light();
         self.floor_ring(out, r.at, r.level, r.radius, c, 1.2);
         let pulse = 0.75 + 0.25 * libm::sinf(self.time * 3.0);
-        for &b in r.takes.iter().take(MARKED) {
+        for &b in r.takes.iter().filter(|&&b| self.loose.is_resting(b)).take(MARKED) {
             out.push(Inst::new(
                 self.loose.pose(b).0 + Vec3::Y * 0.12,
                 Quat::IDENTITY,
@@ -1926,6 +1973,59 @@ pub(super) mod tests {
                 .all(|&b| g.loose.pose(b).0.distance(heap) > 4.0 || !g.loose.is_resting(b))
         );
         assert!(veiled.iter().all(|&b| g.loose.pose(b).0.distance(heap) < 4.0));
+    }
+
+    /// A chooser's trial post sees a gate lift (regression: its walks were kept from
+    /// before, so a courier there was shown leaving books it would carry).
+    #[test]
+    fn a_reach_sees_a_gate_lift() {
+        let mut g = Game::new(Layout::Great);
+        let heap = g.nav.standable_near(Vec3::new(0.0, 0.0, 3.2));
+        let veiled: Vec<u32> = (0..g.lib.books.len() as u32)
+            .filter(|&b| g.lib.dept_of_book(b) == 5 && !g.lib.is_folio(b))
+            .take(6)
+            .collect();
+        drop_round(&mut g, &veiled, heap);
+        clear_round(&mut g, heap, &veiled);
+        run(&mut g, 3.0);
+        assert!(g.reach_at(Role::Courier, heap).takes.is_empty());
+        g.open_all_gates();
+        assert_eq!(g.reach_at(Role::Courier, heap).takes.len(), veiled.len());
+    }
+
+    /// G pressed at the floor and let go over a posted familiar takes that one back,
+    /// as its tip says, and posts none (regression: it posted another at its perch).
+    #[test]
+    fn a_tap_let_go_over_a_perch_takes_it_back() {
+        let mut g = Game::new(Layout::Hall);
+        let mut audio = Audio::silent();
+        g.spawn_familiar(Role::Shelver);
+        g.spawn_familiar(Role::Shelver);
+        let at = g.nav.standable_near(Vec3::new(0.0, 0.0, 3.5));
+        clear_round(&mut g, at, &[]);
+        g.post_familiar(0, at);
+        g.player.pos = Vec3::new(0.0, 0.0, 6.5);
+        run(&mut g, 3.0);
+        // Pressed at the floor off to one side, then turned onto the perched bird.
+        (g.player.yaw, g.player.pitch) = (0.6, -0.5);
+        let press = Input {
+            post_down: true,
+            post_pressed: true,
+            ..Input::default()
+        };
+        g.update(1.0 / 60.0, &press, &mut audio, true);
+        assert!(g.posting.is_some());
+        g.player.yaw = 0.0;
+        g.player.pitch = libm::atanf((g.familiars[0].pos.y - g.player.eye().y) / at.distance(g.player.pos));
+        let held = Input {
+            post_down: true,
+            ..Input::default()
+        };
+        g.update(1.0 / 60.0, &held, &mut audio, true);
+        assert_eq!(g.aim, Aim::Familiar(0));
+        g.update(1.0 / 60.0, &Input::default(), &mut audio, true);
+        let posted: Vec<bool> = g.familiars().map(|(_, posted)| posted).collect();
+        assert_eq!(posted, vec![false, false]);
     }
 
     /// The Grimoire's familiar entries give the numbers at the Wings in use.

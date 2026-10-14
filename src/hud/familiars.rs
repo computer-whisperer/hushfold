@@ -162,7 +162,7 @@ pub(super) fn chooser(painter: &egui::Painter, g: &Game, c: Pos2, choice: Role) 
     let line = match &g.reach {
         Some(r) => (summary(r), INK),
         None if g.reach_pending() => ("…".to_string(), DIM),
-        None => ("Aim at open floor nearby".to_string(), DIM),
+        None => (g.post_refused().unwrap_or("Aim at open floor nearby.").to_string(), DIM),
     };
     let galley = painter.layout_no_wrap(line.0, serif(15.0), line.1);
     let r = Rect::from_center_size(c + Vec2::new(0.0, 96.0), galley.size() + Vec2::new(14.0, 6.0));
