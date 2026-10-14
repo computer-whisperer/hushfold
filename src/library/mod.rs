@@ -1100,8 +1100,20 @@ mod tests {
         let q = Quat::from_array(i.rot).inverse();
         let (o, v) = (q * (p - Vec3::from(i.pos)), q * d);
         let half = Vec3::from(i.scale) * 0.5;
-        let (t0, t1) = ((-half - o) / v, (half - o) / v);
-        let (near, far) = (t0.min(t1).max_element(), t0.max(t1).min_element());
+        let (mut near, mut far) = (f32::NEG_INFINITY, f32::INFINITY);
+        for k in 0..3 {
+            // Along a face (a ray from a seam between two boxes, say): within it or not,
+            // its edges counting as within.
+            if v[k].abs() < 1e-6 {
+                if o[k].abs() > half[k] {
+                    return false;
+                }
+                continue;
+            }
+            let (t0, t1) = ((-half[k] - o[k]) / v[k], (half[k] - o[k]) / v[k]);
+            near = near.max(t0.min(t1));
+            far = far.min(t0.max(t1));
+        }
         near <= far && far >= 0.0 && near <= len
     }
 
@@ -1180,9 +1192,11 @@ mod tests {
                     let blocked = |p: Vec3, len: f32| {
                         (pieces.iter().enumerate()).any(|(k, i)| k != a.of && k != b.of && meets(i, p, a.n, len))
                     };
+                    // (A ray starting in a box meets it, so the clear way out implies the
+                    // start is in none; the look-ups go first, being cheap.)
                     let seen = |p: Vec3| {
-                        !blocked(p, 0.0)
-                            && (air.at(p + a.n * 1.01 * VOX) || (air.at(p + a.n * OPEN) && !blocked(p, OPEN)))
+                        let (near, far) = (air.at(p + a.n * 1.01 * VOX), air.at(p + a.n * OPEN));
+                        (near && !blocked(p, 0.0)) || (far && !blocked(p, OPEN))
                     };
                     if from.into_iter().any(seen) {
                         let (ia, ib) = (&pieces[a.of], &pieces[b.of]);
