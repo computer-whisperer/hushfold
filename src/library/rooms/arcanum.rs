@@ -643,14 +643,17 @@ fn lectern(lib: &mut Library, f: &RoomFrame, s: f32, o: f32, k: usize) {
     let point = |p: Vec3| at.at + at.q * (book + slope * p);
     // Each half (`s` below or above where it opens): its board, its pages (written on
     // their faces), its half of the spine and of the iron straps, each by its middle
-    // (across, and up from where it opens) and size.
+    // (across, and up from where it opens) and size. The straps share no faces with
+    // the rest, shut or open: they stop 2 mm short of where it opens (so they lie under
+    // the pages' faces once it does), the fore edge's stands 2 mm proud of the board,
+    // and the spine's 2 mm inside it (the two halves' would meet, open, were it proud).
     let half = |s: f32| {
         [
             (0.0, 0.0345, Vec3::new(0.42, 0.031, 0.34), kind::CLOTH, cover),
             (0.005, 0.0095, Vec3::new(0.4, 0.019, 0.33), kind::PARCHMENT, PAGES),
             (-0.204, 0.0095, Vec3::new(0.012, 0.019, 0.34), kind::CLOTH, cover),
-            (-0.19, 0.0275, Vec3::new(0.04, 0.055, 0.35), kind::METAL, IRON),
-            (0.19, 0.0275, Vec3::new(0.04, 0.055, 0.35), kind::METAL, IRON),
+            (-0.188, 0.0285, Vec3::new(0.04, 0.053, 0.35), kind::METAL, IRON),
+            (0.19, 0.0285, Vec3::new(0.044, 0.053, 0.35), kind::METAL, IRON),
         ]
         .map(|(x, y, size, kind, color)| Inst::new(point(Vec3::new(x, s * y, 0.0)), turn, size, kind, color, 0))
     };

@@ -1019,7 +1019,9 @@ impl Library {
             &[
                 ((-WELL, -r), (WELL, WELL + 0.36)),
                 ((r, WELL), (WELL, WELL + 0.36)),
-                ((-r, r), (e, e + 0.36)),
+                // Set back a centimetre from the stairwell's edge, where the flight's
+                // stringer rises into it.
+                ((-r, r), (e + 0.01, e + 0.37)),
                 ((-r - 0.36, -r), (WELL + 0.36, e)),
             ]
         } else {
@@ -1048,7 +1050,7 @@ impl Library {
                 wood(self, (c - 0.11, c + 0.11), 0.18, (-1.32, -1.15), WALNUT);
             }
             // Raised panels between the piers' faces (or the span's ends) and the
-            // consoles.
+            // consoles, their backs short of the frieze's for the same reason.
             let mut cuts = vec![if a0 <= -WELL { -WELL + 0.35 } else { a0 }];
             for &c in &consoles {
                 cuts.extend([c - 0.15, c + 0.15]);
@@ -1059,7 +1061,8 @@ impl Library {
                 let pitch = (seg[1] - seg[0]) / n;
                 for i in 0..n as usize {
                     let p = seg[0] + i as f32 * pitch;
-                    wood(self, (p + 0.12, p + pitch - 0.12), 0.13, (-0.78, -0.22), PANEL);
+                    let (a, o) = ((p + 0.12, p + pitch - 0.12), (WELL - 0.13, WELL - 0.01));
+                    self.part(side, a, o, (y - 0.78, y - 0.22), kind::WOOD, PANEL);
                 }
             }
             wood(self, (a0, a1), 0.15, (-0.98, -0.9), WALNUT);
@@ -1270,12 +1273,27 @@ impl Library {
             self.beam(along(foot, -0.07, 0.05), along(r, -0.07, 0.05), 0.05, 0.14, WALNUT);
             // The ground: under the rail from its foot to the first stile, a bay's width
             // under each panel, and a band along the slope behind those over the rest.
+            // The band's ends are square to the slope, so it stops where its lower
+            // corner meets the flight's end, and narrow steps under the rail fill in
+            // above the last bay from there to the last stile.
             wood(self, (foot, start), 0.025, (y0 + 0.2, under(start) - 0.12), FRIEZE);
             for i in 0..bays {
                 let a = start + i as f32 * pitch;
                 wood(self, (a, a + pitch), 0.025, (y0 + 0.2, under(a) - 0.25), FRIEZE);
             }
-            self.beam(along(start, -0.45, 0.02), along(r, -0.45, 0.02), 0.02, 0.76, FRIEZE);
+            let over = 0.38 * rise * cos;
+            self.beam(
+                along(start, -0.45, 0.02),
+                along(r - over, -0.45, 0.02),
+                0.02,
+                0.76,
+                FRIEZE,
+            );
+            let last = under(r - pitch) - 0.25;
+            for k in 0..4 {
+                let a = r - 0.41 + k as f32 * 0.09;
+                wood(self, (a, a + 0.09), 0.025, (last, under(a) - 0.1), FRIEZE);
+            }
         }
         // The high end, under the floor above.
         let head = y1 - SLAB;
@@ -1292,7 +1310,8 @@ impl Library {
         for (s0, s1) in [(o0, o0 + 0.12), (o1 - 0.12, o1)] {
             end(self, (s0, s1), 0.045, (y0 + 0.2, head - 0.16), WALNUT);
         }
-        end(self, (o0, o1), 0.025, (y0, head), FRIEZE);
+        // The ground behind, its sides short of those of what stands on it.
+        end(self, (o0 + 0.005, o1 - 0.005), 0.025, (y0, head), FRIEZE);
     }
 
     /// The skylight over the well: leaded glass in an oak frame, the night sky through
