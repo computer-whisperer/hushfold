@@ -313,6 +313,7 @@ fn usual_volume(s: Sfx) -> f32 {
         Sfx::Stoke => 0.6,
         Sfx::Hoot => 0.5,
         Sfx::Purr => 0.5,
+        Sfx::Harpsichord => 0.4,
     }
 }
 
@@ -344,7 +345,7 @@ fn export_sounds() {
         let mut out = Vec::new();
         let gap = match s {
             Sfx::Fanfare | Sfx::Veil | Sfx::Spell | Sfx::Purchase => 3.5,
-            Sfx::Chime | Sfx::Unfold | Sfx::Pluck | Sfx::Bell => 1.4,
+            Sfx::Chime | Sfx::Unfold | Sfx::Pluck | Sfx::Bell | Sfx::Harpsichord => 1.4,
             Sfx::Roll | Sfx::Whirr | Sfx::Stoke | Sfx::Purr => 3.0,
             Sfx::Step => 0.45,
             _ => 0.6,
@@ -354,7 +355,7 @@ fn export_sounds() {
             let at = world.then(|| Vec3::new(0.8 + (i % 3) as f32 * 0.4, 1.0, -2.0));
             let variant = matches!(
                 s,
-                Sfx::Chime | Sfx::Spell | Sfx::Fanfare | Sfx::Purchase | Sfx::Pluck | Sfx::Bell
+                Sfx::Chime | Sfx::Spell | Sfx::Fanfare | Sfx::Purchase | Sfx::Pluck | Sfx::Bell | Sfx::Harpsichord
             )
             .then_some(i);
             o.play(s, usual_volume(s), variant, at);

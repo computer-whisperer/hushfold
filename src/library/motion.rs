@@ -108,13 +108,15 @@ pub struct Mover {
 pub type Since<'a> = &'a dyn Fn(Finish) -> Option<f64>;
 
 /// What movers are posed from: the time (seconds on the game's clock), how long ago
-/// each part was finished, how each touchable has been touched (by index) and where
-/// the eye is.
+/// each part was finished, how each touchable has been touched (by index), where the
+/// eye is, and the movers it steers (looking through a telescope turns it), each
+/// turned so much more about its pivot.
 pub struct Now<'a> {
     pub t: f64,
     pub since: Since<'a>,
     pub touches: &'a [Touches],
     pub eye: Vec3,
+    pub steered: &'a [(u32, Quat)],
 }
 
 impl<'a> Now<'a> {
@@ -125,15 +127,16 @@ impl<'a> Now<'a> {
             since,
             touches: &[],
             eye: Vec3::splat(1.0e6),
+            steered: &[],
         }
     }
 }
 
 impl Mover {
-    /// Its own pose `now`, not counting what it rides: its own motion, then what
-    /// touches do to it, then how it heeds the eye, then what it waits for, each about
-    /// its pivot.
-    fn own_pose(&self, now: &Now) -> Pose {
+    /// Its own pose `now` (it is mover `index`), not counting what it rides: its own
+    /// motion, then what touches do to it, how it heeds the eye and how the eye steers
+    /// it, then what it waits for, each about its pivot.
+    fn own_pose(&self, index: u32, now: &Now) -> Pose {
         let t = now.t;
         let s = self.awaits.and_then(|a| (now.since)(a.finish));
         let mut pose = Pose::about(
@@ -152,6 +155,9 @@ impl Mover {
         if let Some(h) = self.heeds {
             let (turn, glow) = h.at(self.pivot, now.eye);
             pose = Pose::change(self.pivot, turn, 1.0, Vec3::ZERO, glow).after(&pose);
+        }
+        if let Some(&(_, turn)) = now.steered.iter().find(|&&(m, _)| m == index) {
+            pose = Pose::change(self.pivot, turn, 1.0, Vec3::ZERO, 1.0).after(&pose);
         }
         let Some(a) = self.awaits else { return pose };
         let k = a.progress(s);
@@ -241,7 +247,7 @@ impl Pose {
 /// rest).
 pub fn pose_of(movers: &[Mover], m: u32, now: &Now) -> Pose {
     let mv = &movers[m as usize];
-    let own = mv.own_pose(now);
+    let own = mv.own_pose(m, now);
     match mv.rides {
         Some(r) => pose_of(movers, r, now).after(&own),
         None => own,
@@ -251,8 +257,8 @@ pub fn pose_of(movers: &[Mover], m: u32, now: &Now) -> Pose {
 /// Every mover's pose `now`, into `out`.
 pub fn pose(movers: &[Mover], now: &Now, out: &mut Vec<Pose>) {
     out.clear();
-    for m in movers {
-        let own = m.own_pose(now);
+    for (i, m) in movers.iter().enumerate() {
+        let own = m.own_pose(i as u32, now);
         let posed = match m.rides {
             Some(r) => out[r as usize].after(&own),
             None => own,

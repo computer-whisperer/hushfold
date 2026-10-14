@@ -1157,14 +1157,15 @@ fn night_sky(d: vec3<f32>, px: f32) -> vec3<f32> {
 
 // A skylight (gfx::kind::GLASS param 1): the night sky beyond it, seen along the eye's
 // ray (so it lies at infinity and moves as the eye does), through leaded glass, each
-// quarry a little different, the leads dark across it. In a pipeline of its own.
+// quarry a little different, the leads dark across it; with param bit 2, clear, no
+// leads (an eyepiece's field). In a pipeline of its own.
 @fragment
 fn fs_sky(i: VOut) -> @location(0) vec4<f32> {
     let fw = length(fwidth(i.world));
     let to = i.world - g.cam_pos.xyz;
     let dist = length(to);
     let qs = quarries(face_uv(i.lnormal, i.local * i.scale));
-    let lead = line_aa(qs.x * QUARRY, 0.006, fw);
+    let lead = select(line_aa(qs.x * QUARRY, 0.006, fw), 0.0, (i.param & 2u) != 0u);
     let glass = mix(vec3<f32>(1.0), i.color.rgb * 1.6, 0.25) * (0.85 + 0.3 * qs.y);
     let col = mix(night_sky(to / dist, fw / dist) * glass, vec3<f32>(0.01, 0.01, 0.014), lead);
     return vec4<f32>(apply_fog(col, i.world), 1.0);

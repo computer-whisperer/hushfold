@@ -427,7 +427,6 @@ fn pillar(lib: &mut Library, frame: &RoomFrame, rng: &mut StdRng, titles: &mut H
     // wider for a while.
     let t = Touchable::new(
         "A clock's works",
-        "give them a turn",
         frame.at(a, o0 - 0.17, 1.735),
         frame.size(1.8, 2.63, 0.34),
     );
@@ -825,7 +824,6 @@ fn great_clock(lib: &mut Library, frame: &RoomFrame) {
     // settling back.
     let t = Touchable::new(
         "The great clock",
-        "strike the hour",
         frame.at(0.0, wall - 0.175, 2.85),
         frame.size(2.5, 5.0, 0.35),
     );
@@ -1242,12 +1240,7 @@ fn owl(lib: &mut Library, frame: &RoomFrame, pa: f32, po: f32) {
     );
     // Tapped, it hoots: its head bows, its wings lift from its sides and its eyes
     // brighten, and all settle as the hoot dies away.
-    let t = Touchable::new(
-        "A brass owl",
-        "tap it",
-        foot + Vec3::Y * 0.37,
-        Vec3::new(0.42, 0.8, 0.42),
-    );
+    let t = Touchable::new("A brass owl", foot + Vec3::Y * 0.37, Vec3::new(0.42, 0.8, 0.42));
     let t = lib.touchable(t);
     for s in [-1.0f32, 1.0] {
         // Folded along its side, leaning out a little at the top and trailing behind.

@@ -290,7 +290,6 @@ impl Library {
                 };
                 let seat = Touchable::new(
                     "A reading chair",
-                    "sit",
                     ch + Vec3::new(0.0, 0.55, sz * 0.05),
                     Vec3::new(0.5, 1.0, 0.5),
                 );
@@ -323,8 +322,7 @@ impl Library {
         ]);
         let stick = self.shape(Mesh::lathe(&stick, 16));
         self.decor(stick.at(candle, Quat::IDENTITY, kind::METAL, rgba(BRASS, 1.0)));
-        self.candle_wax(candle + Vec3::Y * 0.14, 0.13, 0.034);
-        let flame = self.candle_flame(candle + Vec3::Y * 0.14, 0.13, 0.034);
+        self.candle(candle + Vec3::Y * 0.14, 0.13, 0.034);
         let chimney = Mesh::lathe(
             &[
                 (0.036, 0.0),
@@ -345,71 +343,12 @@ impl Library {
             [0.9, 0.95, 1.0, 0.1],
         );
         self.translucent(glass);
-        // Put out and lit again by a touch, a wisp of smoke going up the chimney.
-        let m = self.mover(Vec3::from(flame.pos), Motion::Still, 0.0, None);
-        self.moving(m, flame);
-        self.light_riding(
-            m,
-            candle + Vec3::Y * 0.35,
-            4.5,
-            [1.0, 0.6, 0.28],
-            0.7,
-            LightKind::Flicker,
-        );
-        let t = Touchable::new(
-            "A candle",
-            "put it out",
-            candle + Vec3::Y * 0.2,
-            Vec3::new(0.14, 0.4, 0.14),
-        );
-        let t = self.touchable(t.toggles("light it"));
-        let out = Kick::Flips {
-            by: Vec3::ZERO,
-            turn: Quat::IDENTITY,
-            scale: 0.0,
-            glow: 0.0,
-            secs: 0.35,
-        };
-        self.reacting(m, Reacts::new(t, out));
-        let wick = Vec3::from(flame.pos);
-        self.cue(Cue::new(When::TurnedOver(t), Sfx::Puff, wick, 0.4));
-        self.cue(Cue::new(When::TurnedBack(t), Sfx::Click, wick, 0.25));
-        // Lit again from nothing: a few glints catching at the wick.
-        self.sparks(Sparks {
-            spread: Vec3::splat(0.01),
-            vel: Vec3::Y * 0.15,
-            jitter: Vec3::splat(0.1),
-            size: Vec3::splat(0.008),
-            rate: 30.0,
-            life: 0.5,
-            lasts: Some(0.25),
-            ..Sparks::burst(When::TurnedBack(t), wick)
-        });
-        self.sparks(Sparks {
-            kind: kind::MIST,
-            rgba: [0.7, 0.7, 0.72, 0.35],
-            size: Vec3::splat(0.03),
-            lift: 0.2,
-            vel: Vec3::Y * 0.25,
-            jitter: Vec3::new(0.03, 0.05, 0.03),
-            spread: Vec3::splat(0.01),
-            rate: 14.0,
-            life: 1.6,
-            lasts: Some(0.6),
-            ..Sparks::burst(When::TurnedOver(t), wick + Vec3::Y * 0.03)
-        });
+        self.light(candle + Vec3::Y * 0.35, 4.5, [1.0, 0.6, 0.28], 0.7, LightKind::Flicker);
     }
 
     /// A lit candle standing on `foot`, `h` tall and `d` across: wax glowing a little,
     /// its top cupped round the wick, and its flame over it.
     fn candle(&mut self, foot: Vec3, h: f32, d: f32) {
-        self.candle_wax(foot, h, d);
-        let flame = self.candle_flame(foot, h, d);
-        self.translucent(flame);
-    }
-
-    /// A candle's wax (see `candle`).
-    fn candle_wax(&mut self, foot: Vec3, h: f32, d: f32) {
         let r = d * 0.5;
         let wax = Mesh::lathe(
             &[(0.0, 0.0), (r, 0.0), (r, h - 0.008), (r * 0.8, h), (0.0, h - 0.004)],
@@ -417,18 +356,105 @@ impl Library {
         );
         let wax = self.shape(wax);
         self.decor(wax.at(foot, Quat::IDENTITY, kind::PAPER, [1.0, 0.72, 0.42, 0.18]));
-    }
-
-    /// A candle's flame (see `candle`), to lay down.
-    fn candle_flame(&self, foot: Vec3, h: f32, d: f32) -> Inst {
-        Inst::new(
+        self.translucent(Inst::new(
             foot + Vec3::Y * (h + d * 0.95),
             Quat::IDENTITY,
             Vec3::new(d * 0.75, d * 2.0, d * 0.75),
             kind::FIRE,
             [1.0, 0.55, 0.18, 10.0],
             0,
-        )
+        ));
+    }
+
+    /// Every candle within reach goes out at a touch and is lit again at the next,
+    /// whoever laid it down: each small flame still standing on its own (not on a
+    /// mover, which answers as its maker says) no higher than a hand can reach is
+    /// laid on a mover of its own, with the flickering light nearest it if one is
+    /// near enough to be its own. It puffs out with a wisp of smoke, and lights again
+    /// with a click and a few glints. Run once everything is laid down.
+    pub(super) fn snuffable_candles(&mut self) {
+        // As small as a candle's flame or a spirit lamp's; how high over its floor one
+        // can be and be reached; how far off its light may be.
+        const SMALL: (f32, f32) = (0.06, 0.13);
+        const HIGH: f32 = 3.2;
+        const ITS_LIGHT: f32 = 0.6;
+        let flames: Vec<usize> = (0..self.static_trans.len())
+            .filter(|&i| {
+                let f = &self.static_trans[i];
+                let at = Vec3::from(f.pos);
+                f.kind == kind::FIRE
+                    && f.scale[0] <= SMALL.0
+                    && f.scale[1] <= SMALL.1
+                    && at.y - self.world.levels[self.world.level_below(at.y)].y <= HIGH
+            })
+            .collect();
+        // Each flickering light still standing on its own goes with the flame
+        // nearest it, if that is near enough.
+        let mut its_light: Vec<Option<usize>> = vec![None; flames.len()];
+        for (li, l) in self.lights.iter().enumerate() {
+            if l.rides.is_some() || !matches!(l.kind, LightKind::Flicker) {
+                continue;
+            }
+            let near = (flames.iter().enumerate())
+                .map(|(k, &i)| (k, Vec3::from(self.static_trans[i].pos).distance(l.pos)))
+                .min_by(|a, b| a.1.total_cmp(&b.1));
+            if let Some((k, d)) = near
+                && d <= ITS_LIGHT
+            {
+                its_light[k] = Some(li);
+            }
+        }
+        for (k, &i) in flames.iter().enumerate() {
+            let flame = self.static_trans[i];
+            let wick = Vec3::from(flame.pos);
+            let m = self.mover(wick, Motion::Still, 0.0, None);
+            self.moving(m, flame);
+            if let Some(li) = its_light[k] {
+                self.lights[li].rides = Some(m);
+            }
+            let held = Touchable::new("A candle", wick - Vec3::Y * 0.07, Vec3::new(0.12, 0.28, 0.12));
+            let t = self.touchable(held);
+            let out = Kick::Flips {
+                by: Vec3::ZERO,
+                turn: Quat::IDENTITY,
+                scale: 0.0,
+                glow: 0.0,
+                secs: 0.35,
+            };
+            self.reacting(m, Reacts::new(t, out));
+            self.cue(Cue::new(When::TurnedOver(t), Sfx::Puff, wick, 0.4));
+            self.cue(Cue::new(When::TurnedBack(t), Sfx::Click, wick, 0.25));
+            self.sparks(Sparks {
+                kind: kind::MIST,
+                rgba: [0.7, 0.7, 0.72, 0.35],
+                size: Vec3::splat(0.03),
+                lift: 0.2,
+                vel: Vec3::Y * 0.25,
+                jitter: Vec3::new(0.03, 0.05, 0.03),
+                spread: Vec3::splat(0.01),
+                rate: 14.0,
+                life: 1.6,
+                lasts: Some(0.6),
+                ..Sparks::burst(When::TurnedOver(t), wick + Vec3::Y * 0.03)
+            });
+            // Lit again from nothing: a few glints catching at the wick.
+            self.sparks(Sparks {
+                spread: Vec3::splat(0.01),
+                vel: Vec3::Y * 0.15,
+                jitter: Vec3::splat(0.1),
+                size: Vec3::splat(0.008),
+                rate: 30.0,
+                life: 0.5,
+                lasts: Some(0.25),
+                ..Sparks::burst(When::TurnedBack(t), wick)
+            });
+        }
+        let gone: std::collections::HashSet<usize> = flames.into_iter().collect();
+        let kept = std::mem::take(&mut self.static_trans);
+        self.static_trans = (kept.into_iter().enumerate())
+            .filter(|(i, _)| !gone.contains(i))
+            .map(|(_, f)| f)
+            .collect();
     }
 
     /// A two-tier brass chandelier at `ch` hung from `top_y`: a hoop of candles, a
@@ -764,7 +790,7 @@ impl Library {
         let size = Vec3::new(LADDER_HALF * 2.0 + 0.06, high.distance(low) + 0.12, 0.12);
         let middle = foot + rot * ((low + high) * 0.5);
         let t = self.touchable(
-            Touchable::new(LADDER, "push it", middle, size)
+            Touchable::new(LADDER, middle, size)
                 .turned(rot * lean)
                 .riding(m)
                 .see_through(),

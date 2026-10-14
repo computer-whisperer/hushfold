@@ -668,7 +668,7 @@ fn skeleton(lib: &mut Library, frame: &RoomFrame) -> (u32, [Vec3; 2]) {
     ] {
         let at = frame.at((a.0 + a.1) * 0.5, (o.0 + o.1) * 0.5, (y.0 + y.1) * 0.5);
         let size = frame.size(a.1 - a.0, y.1 - y.0, o.1 - o.0);
-        let t = lib.touchable(Touchable::new(SKELETON, "set it swaying", at, size).struck());
+        let t = lib.touchable(Touchable::new(SKELETON, at, size).struck());
         hung = lib.mover(pivot, Motion::Still, 0.0, Some(hung));
         let swings = Kick::Ring {
             axis,
@@ -816,7 +816,6 @@ fn egg(lib: &mut Library, frame: &RoomFrame) {
     );
     let egg = Touchable::new(
         "The dragon's egg",
-        "tap it",
         foot + up * (EGG.y * 0.5),
         Vec3::new(EGG.x, EGG.y, EGG.x) + Vec3::splat(0.04),
     );
@@ -1131,12 +1130,7 @@ fn hatchling(lib: &mut Library, frame: &RoomFrame, foot: Vec3) {
     let body = lib.shape(body);
     lib.moving(held, body.at(foot, Quat::IDENTITY, kind::PLAIN, scales));
     // Not there to touch till it hatches.
-    let stroked = Touchable::new(
-        "The hatchling",
-        "stroke it",
-        foot + at(0.0, 0.2, 0.03),
-        frame.size(0.42, 0.4, 0.42),
-    );
+    let stroked = Touchable::new("The hatchling", foot + at(0.0, 0.2, 0.03), frame.size(0.42, 0.4, 0.42));
     let t = lib.touchable(stroked.riding(held));
     // The head on its neck: bowed as it rises (turned down at once, while it is not
     // there yet, then back up), then looking about.

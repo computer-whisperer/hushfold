@@ -3,9 +3,11 @@
 //! this session's only; saves never see them.
 
 use super::{Game, Input};
+use crate::library::Finish;
 use crate::library::touch::{Does, Touchable, Touches};
 #[cfg(test)]
 use crate::library::touch::{Kick, Reacts};
+use crate::world::Stops;
 use glam::{Vec2, Vec3};
 
 /// Seconds a thrown book's strike waits before another may touch the same thing.
@@ -14,6 +16,17 @@ const STRIKE_GAP: f64 = 0.25;
 const BRUSH_REARM: f32 = 1.3;
 /// Seconds the eye takes to settle into a view and to come back from it.
 const VIEW_EASE: f32 = 0.7;
+/// How far into an eyepiece's view the eye must be for its field to be put up: the
+/// view is dark by then (the HUD's vignette), and opens onto the field after.
+pub const FIELD_SHOWN: f32 = 0.55;
+/// How far an eyepiece turns round and up or down from its line (radians).
+const PEER_ROUND: f32 = 0.35;
+const PEER_UP: f32 = 0.22;
+
+/// An angle taken round into -π..π.
+fn wrap(a: f32) -> f32 {
+    (a + std::f32::consts::PI).rem_euclid(std::f32::consts::TAU) - std::f32::consts::PI
+}
 
 /// How each touchable has been touched this session, by index.
 #[derive(Default)]
@@ -57,9 +70,34 @@ pub struct View {
     pub leaving: bool,
     /// Looking along the view's line once got there (then free to look about).
     pub arrived: bool,
+    /// At an eyepiece: the movers it turns as the eye looks about (`Does::Peer`), and
+    /// what finished puts a new star in its field.
+    pub aim: Option<(u32, u32)>,
+    pub found: Option<Finish>,
+    /// Where the eye looked as it left (yaw, pitch): from an eyepiece it eases back
+    /// from there to where it looked before.
+    pub left_from: Option<(f32, f32)>,
 }
 
 impl View {
+    /// Setting out for a view at `eye` along `look` from where `player` stands.
+    fn new(eye: Vec3, look: Vec3, zoom: f32, seat: bool, player: &super::Player) -> View {
+        View {
+            eye,
+            look,
+            zoom,
+            seat,
+            from_yaw: player.yaw,
+            from_pitch: player.pitch,
+            k: 0.0,
+            leaving: false,
+            arrived: false,
+            aim: None,
+            found: None,
+            left_from: None,
+        }
+    }
+
     /// How far into the view the eye is, eased.
     pub fn eased(&self) -> f32 {
         let k = self.k.clamp(0.0, 1.0);
@@ -67,7 +105,7 @@ impl View {
     }
 
     /// The look's yaw and pitch, as the player's.
-    fn aim(&self) -> (f32, f32) {
+    fn line(&self) -> (f32, f32) {
         let l = self.look.normalize_or(Vec3::NEG_Z);
         (libm::atan2f(l.x, -l.z), libm::asinf(l.y.clamp(-1.0, 1.0)))
     }
@@ -79,8 +117,23 @@ impl Game {
         self.touched.of[i as usize].touch(self.clock);
         match self.lib.touchables[i as usize].does {
             Does::Nothing => {}
-            Does::Sit { eye, facing } => self.enter_view(eye, Vec3::new(facing.x, 0.0, facing.z), 1.0, true),
-            Does::Peer { eye, look, zoom } => self.enter_view(eye, look, zoom, false),
+            Does::Sit { eye, facing } => {
+                let level = Vec3::new(facing.x, 0.0, facing.z);
+                self.enter_view(View::new(eye, level, 1.0, true, &self.player));
+            }
+            Does::Peer {
+                eye,
+                look,
+                zoom,
+                aim,
+                found,
+            } => {
+                self.enter_view(View {
+                    aim,
+                    found,
+                    ..View::new(eye, look, zoom, false, &self.player)
+                });
+            }
             Does::Recall => {
                 let n = self.recall_all();
                 if n == 0 {
@@ -98,20 +151,27 @@ impl Game {
         }
     }
 
-    fn enter_view(&mut self, eye: Vec3, look: Vec3, zoom: f32, seat: bool) {
+    fn enter_view(&mut self, v: View) {
         self.scoop = None;
         self.player.vel = Vec3::ZERO;
-        self.player.view = Some(View {
-            eye,
-            look,
-            zoom,
-            seat,
-            from_yaw: self.player.yaw,
-            from_pitch: self.player.pitch,
-            k: 0.0,
-            leaving: false,
-            arrived: false,
-        });
+        self.player.view = Some(v);
+    }
+
+    /// The eyepiece's turns this frame of the movers it aims (see `Does::Peer`): as
+    /// far round and up as the eye looks from the view's line, as far as the eye has
+    /// gone to it (so they turn back as it leaves).
+    pub(super) fn steered(&self) -> Vec<(u32, glam::Quat)> {
+        let Some(v) = self.player.view else { return Vec::new() };
+        let Some((round, tips)) = v.aim else { return Vec::new() };
+        let (yaw, pitch) = v.line();
+        let e = v.eased();
+        let dyaw = wrap(self.player.yaw - yaw) * e;
+        let dpitch = (self.player.pitch - pitch) * e;
+        let axle = v.look.normalize_or(Vec3::NEG_Z).cross(Vec3::Y).normalize_or(Vec3::X);
+        vec![
+            (round, glam::Quat::from_rotation_y(-dyaw)),
+            (tips, glam::Quat::from_axis_angle(axle, dpitch)),
+        ]
     }
 
     /// Touchable `i` where it is now (going with what it rides), if it is there.
@@ -137,12 +197,37 @@ impl Game {
             if let Some(hit) = t.ray(o, d)
                 && hit < best_t
                 && hit <= t.reach
+                && self.seen(o, d, hit, &t)
             {
                 best = Some((i as u32, hit));
                 best_t = hit;
             }
         }
         best
+    }
+
+    /// Whether `t`, met `hit` along the ray from `o` along `d`, is in sight: nothing
+    /// that stops sight comes first but a guard round it (a solid its whole box is
+    /// in, which stands for the piece it is part of: a globe, a harpsichord). A wall
+    /// something stands out of is no guard round it.
+    fn seen(&self, o: Vec3, d: Vec3, hit: f32, t: &Touchable) -> bool {
+        let corners: Vec<Vec3> = (0..8)
+            .map(|k| {
+                let s = Vec3::new(
+                    if k & 1 == 0 { -1.0 } else { 1.0 },
+                    if k & 2 == 0 { -1.0 } else { 1.0 },
+                    if k & 4 == 0 { -1.0 } else { 1.0 },
+                );
+                t.at + t.rot * (t.half * s)
+            })
+            .collect();
+        let eps = Vec3::splat(0.01);
+        let round = |mn: Vec3, mx: Vec3| {
+            corners
+                .iter()
+                .all(|c| c.cmpge(mn - eps).all() && c.cmple(mx + eps).all())
+        };
+        self.lib.world.ray_past(o, d, hit, Stops::SIGHT, round) >= hit - 1e-3
     }
 
     /// Thrown books striking what they strike, and the player brushing past what
@@ -193,6 +278,7 @@ impl Game {
         // A step (or a press) gets up at once, even on the way down.
         if !v.leaving && stir && playing {
             v.leaving = true;
+            v.left_from = Some((self.player.yaw, self.player.pitch));
         }
         v.k = (v.k + dt / VIEW_EASE * if v.leaving { -1.0 } else { 1.0 }).clamp(0.0, 1.0);
         if v.leaving && v.k <= 0.0 {
@@ -204,8 +290,17 @@ impl Game {
     /// view as the eye goes, and at an eyepiece kept near its line.
     pub(super) fn settle_view(&mut self) {
         let Some(v) = &mut self.player.view else { return };
-        let (yaw, pitch) = v.aim();
+        let (yaw, pitch) = v.line();
         if v.leaving {
+            // Off an eyepiece the eye comes back to where it looked; a seat leaves it
+            // where it looks now.
+            if let Some((from_yaw, from_pitch)) = v.left_from
+                && !v.seat
+            {
+                let e = v.eased();
+                self.player.yaw = v.from_yaw + wrap(from_yaw - v.from_yaw) * e;
+                self.player.pitch = v.from_pitch + (from_pitch - v.from_pitch) * e;
+            }
             return;
         }
         if !v.arrived {
@@ -217,15 +312,14 @@ impl Game {
             self.player.yaw = v.from_yaw + turn * e;
             self.player.pitch = v.from_pitch + (pitch - v.from_pitch) * e;
         } else if !v.seat {
-            // An eyepiece lets the eye wander only a little.
-            let off =
-                (self.player.yaw - yaw + std::f32::consts::PI).rem_euclid(std::f32::consts::TAU) - std::f32::consts::PI;
-            self.player.yaw = yaw + off.clamp(-0.08, 0.08);
-            self.player.pitch = self.player.pitch.clamp(pitch - 0.06, pitch + 0.06);
+            // A telescope turns only so far in its mount.
+            self.player.yaw = yaw + wrap(self.player.yaw - yaw).clamp(-PEER_ROUND, PEER_ROUND);
+            self.player.pitch = self.player.pitch.clamp(pitch - PEER_UP, pitch + PEER_UP);
         }
     }
 
     /// How touchable `i` has been touched this session.
+    #[cfg(test)]
     pub fn touches(&self, i: u32) -> &Touches {
         &self.touched.of[i as usize]
     }
@@ -276,9 +370,8 @@ impl Game {
             let t = &self.lib.touchables[i];
             let at = t.at;
             eprintln!(
-                "thing {i}: {} ({}) at {:.2} {:.2} {:.2}, {d:.1} m, touched {}",
+                "thing {i}: {} at {:.2} {:.2} {:.2}, {d:.1} m, touched {}",
                 t.name,
-                t.verb,
                 at.x,
                 at.y,
                 at.z,
@@ -295,7 +388,7 @@ mod tests {
     use crate::game::familiar::Role;
     use crate::game::{Aim, BookState, EYE};
     use crate::library::Layout;
-    use glam::Quat;
+    use glam::{Quat, Vec2};
 
     fn run(g: &mut Game, secs: f32, input: &Input) {
         let mut audio = Audio::silent();
@@ -482,11 +575,11 @@ mod tests {
         assert!(matches!(g.aim, Aim::Loose { book, .. } if book == b), "{:?}", g.aim);
 
         let eye = g.player.eye();
-        let around = g.lib.touchable(Touchable::new("A cloud", "", eye, Vec3::splat(1.0)));
+        let around = g.lib.touchable(Touchable::new("A cloud", eye, Vec3::splat(1.0)));
         let (feet, _) = g.lib.spawn;
         let mat = g
             .lib
-            .touchable(Touchable::new("A mat", "", feet, Vec3::splat(0.3)).brushed(1.0));
+            .touchable(Touchable::new("A mat", feet, Vec3::splat(0.3)).brushed(1.0));
         g.touched = Touched::new(g.lib.touchables.len());
         g.player.pos = feet;
         look(&mut g, feet, feet + Vec3::new(0.0, 1.0, -3.0));
@@ -499,6 +592,158 @@ mod tests {
         assert_ne!(g.aim, Aim::Touch(around), "a box round the eye");
     }
 
+    /// The great globe is touched wherever the crosshair is on it, from all round:
+    /// its guard (what keeps people and books off it) doesn't hide it from the aim.
+    #[test]
+    fn the_globe_is_touched_all_over() {
+        let mut g = Game::new(Layout::Great);
+        g.open_all_gates();
+        let i = g.touchable_named("globe").expect("the Map Room's globe");
+        let globe = g.lib.touchables[i as usize];
+        let ball = globe.at + Vec3::Y * 0.3;
+        let mut missed = Vec::new();
+        for k in 0..8 {
+            let bearing = k as f32 * std::f32::consts::TAU / 8.0;
+            let out = Vec3::new(libm::cosf(bearing), 0.0, libm::sinf(bearing));
+            let feet = Vec3::new(ball.x, globe.at.y - globe.half.y, ball.z) + out * 2.6;
+            let side = Vec3::Y.cross(out);
+            for (dx, dy) in [
+                (0.0, 0.0),
+                (0.6, 0.0),
+                (-0.6, 0.0),
+                (0.0, 0.6),
+                (0.0, -0.6),
+                (0.4, -1.1),
+            ] {
+                look(&mut g, feet, ball + side * dx + Vec3::Y * dy);
+                if g.compute_aim() != Aim::Touch(i) {
+                    missed.push((k, dx, dy, g.compute_aim()));
+                }
+            }
+        }
+        assert!(missed.is_empty(), "{missed:?}");
+    }
+
+    /// Every key of the harpsichord is played by aiming at it, standing before the
+    /// keyboard, sharps and naturals alike.
+    #[test]
+    fn every_harpsichord_key_plays() {
+        let mut g = Game::new(Layout::Great);
+        g.open_all_gates();
+        let keys: Vec<u32> = (0..g.lib.touchables.len() as u32)
+            .filter(|&i| g.lib.touchables[i as usize].name == "A harpsichord key")
+            .collect();
+        assert_eq!(keys.len(), 49, "four octaves and a note");
+        let things = g.lib.touchables.clone();
+        let at = |i: u32| things[i as usize].at;
+        let mean = |ks: &[u32]| ks.iter().map(|&i| at(i)).sum::<Vec3>() / ks.len() as f32;
+        let (low, high): (Vec<u32>, Vec<u32>) = keys.iter().partition(|&&i| at(i).y < at(keys[0]).y + 0.005);
+        // A key runs front to back along its box's long side, and the naturals reach
+        // further forward than the sharps at their backs.
+        let half = things[keys[0] as usize].half;
+        let long = if half.x > half.z { Vec3::X } else { Vec3::Z };
+        let front = long * (mean(&low) - mean(&high)).dot(long).signum();
+        let floor = g.lib.rooms[9].door.y;
+        for &k in &keys {
+            let t = things[k as usize];
+            // A natural toward its front, where no sharp stands beside it.
+            let forward = if low.contains(&k) { 0.08 } else { 0.0 };
+            let top = t.at + Vec3::Y * t.half.y + front * forward;
+            let feet = (mean(&keys) + front * 0.75).with_y(floor);
+            look(&mut g, feet, top);
+            assert_eq!(g.compute_aim(), Aim::Touch(k), "key at {}", t.at);
+        }
+    }
+
+    /// Every candle within reach goes out at a touch, its light with it, and is lit
+    /// again at the next: those in the wall sconces too.
+    #[test]
+    fn candles_go_out_with_their_light() {
+        for layout in [Layout::Hall, Layout::Great] {
+            let mut g = Game::new(layout);
+            let candles: Vec<u32> = (0..g.lib.touchables.len() as u32)
+                .filter(|&i| g.lib.touchables[i as usize].name == "A candle")
+                .collect();
+            let lit = |g: &Game, m: u32| (g.lib.lights.iter()).any(|l| l.rides == Some(m));
+            // Its flame's mover, which answers it (the candle's box stays put, to be
+            // touched again when the flame is gone).
+            let flame = |i: u32| {
+                (0..g.lib.movers.len() as u32).find(|&m| g.lib.movers[m as usize].reacts.is_some_and(|r| r.to == i))
+            };
+            let with_light: Vec<(u32, u32)> = (candles.iter())
+                .filter_map(|&i| flame(i).map(|m| (i, m)))
+                .filter(|&(_, m)| lit(&g, m))
+                .collect();
+            eprintln!(
+                "{layout:?}: {} candles, {} with a light",
+                candles.len(),
+                with_light.len()
+            );
+            assert!(with_light.len() * 2 > candles.len(), "most candles light a room");
+            let (i, m) = with_light[0];
+            g.touch(i);
+            run(&mut g, 1.0, &Input::default());
+            assert!(!g.poses[m as usize].shown(), "out, and its light with it");
+            g.touch(i);
+            run(&mut g, 1.0, &Input::default());
+            assert!(
+                g.poses[m as usize].shown() && g.poses[m as usize].glow > 0.99,
+                "lit again"
+            );
+        }
+    }
+
+    /// At the telescope's eyepiece, looking about turns its fork and tips its tube
+    /// with the eye, as far as its mount allows; stepping back, it comes to rest and
+    /// the eye looks where it did before.
+    #[test]
+    fn the_telescope_turns_with_the_eye() {
+        let mut g = Game::new(Layout::Great);
+        g.open_all_gates();
+        let i = g.touchable_named("telescope").expect("the Observatory's telescope");
+        let Does::Peer {
+            look,
+            aim: Some((fork, tube)),
+            ..
+        } = g.lib.touchables[i as usize].does
+        else {
+            panic!("an eyepiece that turns the telescope");
+        };
+        let before = (g.player.yaw, g.player.pitch);
+        g.touch(i);
+        run(&mut g, 1.0, &Input::default());
+        let rest = |g: &Game, m: u32| g.poses[m as usize].turn;
+        let (fork0, tube0) = (rest(&g, fork), rest(&g, tube));
+        let glance = Input {
+            look: Vec2::new(0.5, -0.3),
+            ..Default::default()
+        };
+        run(&mut g, 0.5, &glance);
+        let turned = |a: glam::Quat, b: glam::Quat| a.angle_between(b);
+        assert!(turned(rest(&g, fork), fork0) > 0.2, "the fork turned round");
+        assert!(turned(rest(&g, tube), tube0) > 0.3, "the tube turned up as well");
+        // As far as its mount turns, and the tube looks where the eye does.
+        let line = (g.poses[tube as usize].turn * tube0.inverse()) * look.normalize();
+        assert!(
+            line.angle_between(g.player.forward()) < 0.05,
+            "{line} vs {}",
+            g.player.forward()
+        );
+        assert!(line.angle_between(look) < PEER_ROUND + PEER_UP);
+        let walk = Input {
+            forward: 1.0,
+            ..Default::default()
+        };
+        run(&mut g, 1.0 / 60.0, &walk);
+        run(&mut g, 1.0, &Input::default());
+        assert!(g.player.view.is_none());
+        assert!(
+            turned(rest(&g, fork), fork0) < 0.05 && turned(rest(&g, tube), tube0) < 0.05,
+            "at rest"
+        );
+        assert!((g.player.yaw - before.0).abs() < 0.05 && (g.player.pitch - before.1).abs() < 0.05);
+    }
+
     /// A thrown book through a struck thing touches it once as it passes; walking up
     /// to a brushed one touches it once each time you come.
     #[test]
@@ -506,18 +751,12 @@ mod tests {
         let mut g = Game::new(Layout::Hall);
         let (feet, yaw) = g.lib.spawn;
         let ahead = Vec3::new(libm::sinf(yaw), 0.0, -libm::cosf(yaw));
-        let gong = g.lib.touchable(
-            Touchable::new(
-                "A gong",
-                "strike it",
-                feet + ahead * 2.5 + Vec3::Y * 1.5,
-                Vec3::splat(0.6),
-            )
-            .struck(),
-        );
+        let gong = g
+            .lib
+            .touchable(Touchable::new("A gong", feet + ahead * 2.5 + Vec3::Y * 1.5, Vec3::splat(0.6)).struck());
         let mat = g
             .lib
-            .touchable(Touchable::new("A mat", "", feet + ahead * 1.5, Vec3::splat(0.3)).brushed(0.8));
+            .touchable(Touchable::new("A mat", feet + ahead * 1.5, Vec3::splat(0.3)).brushed(0.8));
         g.touched = Touched::new(g.lib.touchables.len());
         let b = (0..g.lib.books.len() as u32)
             .find(|&b| g.state[b as usize] == BookState::Loose && g.loose.is_resting(b))
@@ -530,13 +769,7 @@ mod tests {
         assert_eq!(g.touches(mat).count(), 0);
         // Along a long thing (a dragon's spine), a book passing through strikes it once.
         let spine = g.lib.touchable(
-            Touchable::new(
-                "A spine",
-                "",
-                feet + ahead * 4.0 + Vec3::Y * 1.5,
-                Vec3::new(8.0, 3.0, 8.0),
-            )
-            .struck(),
+            Touchable::new("A spine", feet + ahead * 4.0 + Vec3::Y * 1.5, Vec3::new(8.0, 3.0, 8.0)).struck(),
         );
         g.touched = Touched::new(g.lib.touchables.len());
         g.loose.take(&[b]);
@@ -571,7 +804,7 @@ mod tests {
         }
         let bell = g
             .lib
-            .touchable(Touchable::new("A bell", "ring it", Vec3::Y, Vec3::ONE).does(Does::Recall));
+            .touchable(Touchable::new("A bell", Vec3::Y, Vec3::ONE).does(Does::Recall));
         g.touched = Touched::new(g.lib.touchables.len());
         g.touch(bell);
         assert!(g.familiars().all(|(_, posted)| !posted));
@@ -584,7 +817,7 @@ mod tests {
         let mut g = Game::new(Layout::Great);
         let board = g
             .lib
-            .touchable(Touchable::new("A plan", "read it", Vec3::Y, Vec3::ONE).does(Does::Plan));
+            .touchable(Touchable::new("A plan", Vec3::Y, Vec3::ONE).does(Does::Plan));
         g.touched = Touched::new(g.lib.touchables.len());
         assert!(!g.plan_open);
         g.touch(board);

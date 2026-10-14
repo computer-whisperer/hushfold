@@ -56,12 +56,7 @@ pub(super) fn furnish(lib: &mut Library, frame: &RoomFrame, rng: &mut StdRng, ti
         // Each pair stirs as someone passes under it, anywhere across the nave. Never
         // aimed at: no size and no reach (the kit brushes only what is near the feet's
         // height, and the banners hang high).
-        let under = Touchable::new(
-            "The air of the nave",
-            "stir the banners",
-            frame.at(0.0, o, 1.0),
-            Vec3::ZERO,
-        );
+        let under = Touchable::new("The air of the nave", frame.at(0.0, o, 1.0), Vec3::ZERO);
         let passed = lib.touchable(under.reach(0.0).brushed(2.0));
         for s in [-1.0f32, 1.0] {
             banner(lib, frame, (s * 2.35, o), i * 2 + (s > 0.0) as usize, passed);
@@ -743,12 +738,7 @@ fn bust(lib: &mut Library, f: &RoomFrame, s: f32, o: f32, k: usize) -> u32 {
     }
     // The box keeps to the head and shoulders, over the pedestal's top: books lie
     // about its foot.
-    let greet = Touchable::new(
-        "A marble bust",
-        "greet it",
-        at.at + Vec3::Y * 1.58,
-        f.size(0.42, 0.5, 0.42),
-    );
+    let greet = Touchable::new("A marble bust", at.at + Vec3::Y * 1.58, f.size(0.42, 0.5, 0.42));
     let t = lib.touchable(greet);
     let nod = Kick::Goes {
         by: Vec3::ZERO,
@@ -824,7 +814,6 @@ fn banner(lib: &mut Library, f: &RoomFrame, (a, o): (f32, f32), k: usize, passed
     let tail = 0.42;
     let cloth = Touchable::new(
         "A banner",
-        "stir it",
         at.at + Vec3::Y * ((top + bottom - tail) * 0.5),
         Vec3::new(w, top - bottom + tail, 0.2),
     );
@@ -987,7 +976,6 @@ fn chronicle(lib: &mut Library, f: &RoomFrame) {
     let hand = lib.mover(tip, along, 0.0, None);
     let pause = Touchable::new(
         "The Great Chronicle's quill",
-        "give it pause",
         at.at + at.q * (desk + slope * Vec3::Y * 0.17),
         Vec3::new(0.92, 0.34, 0.6),
     );
@@ -1144,12 +1132,7 @@ fn armour(lib: &mut Library, f: &RoomFrame, s: f32, o: f32) {
         dark,
     );
     // Its box is the stand's, which keeps books off it.
-    let knock = Touchable::new(
-        "A suit of armour",
-        "knock on it",
-        f.at(a, o, 1.0),
-        f.size(0.7, 2.0, 0.7),
-    );
+    let knock = Touchable::new("A suit of armour", f.at(a, o, 1.0), f.size(0.7, 2.0, 0.7));
     let t = lib.touchable(knock.struck());
     // The suit rocks on the stand, back toward the wall first; the helm rides it.
     let suit = lib.mover(at.at + Vec3::Y * 0.1, Motion::Still, 0.0, None);

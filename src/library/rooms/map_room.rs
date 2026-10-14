@@ -836,12 +836,9 @@ fn globe(lib: &mut Library, f: &RoomFrame) {
         0.0,
         None,
     );
-    let spun = lib.touchable(Touchable::new(
-        "The great globe",
-        "spin it",
-        centre,
-        Vec3::splat(2.0 * r),
-    ));
+    // All of it is touched, stand, ring and ball: its guard keeps books out of it.
+    let (lo, hi) = f.boxed(gx - 1.05, gx + 1.05, go - 1.05, go + 1.05, 0.0, 2.45);
+    let spun = lib.touchable(Touchable::new("The great globe", (lo + hi) * 0.5, hi - lo));
     let spin = Kick::Spin {
         axis,
         angle: 1.5 * TAU,
@@ -1236,7 +1233,6 @@ fn ship(lib: &mut Library, f: &RoomFrame) {
     // its timbers creaking (and goes on doing so as it sails round the globe).
     let hit = Touchable::new(
         "A model ship",
-        "rock it",
         p(Vec3::new(0.18, 0.37, 0.0)),
         Vec3::new(1.3, 0.95, 0.46),
     );

@@ -977,7 +977,7 @@ impl Library {
         let (top, bottom) = (0.05, tip - 0.15);
         let middle = pivot + wall * Vec3::new(0.0, (top + bottom) * 0.5, 0.15 - ROD);
         let size = Vec3::new(w + 0.1, top - bottom, 0.3);
-        let t = Touchable::new("A banner", "stir it", middle, size).turned(wall);
+        let t = Touchable::new("A banner", middle, size).turned(wall);
         let t = self.touchable(t.brushed(1.5).struck());
         let lifts = Kick::Goes {
             by: Vec3::ZERO,
@@ -1127,8 +1127,8 @@ impl Library {
         self.translucent(chimney.at(up(1.6), id, kind::CLEAR, [1.0, 0.9, 0.75, 0.08]));
         let m = self.mover(up(1.615), Motion::Still, 0.0, None);
         self.moving(m, flame(up(1.615), (0.035, 0.085), [1.0, 0.6, 0.25, 4.0]));
-        let t = Touchable::new("A hurricane lamp", "put it out", up(1.71), Vec3::new(0.18, 0.4, 0.18));
-        let t = self.touchable(t.toggles("light it"));
+        let t = Touchable::new("A hurricane lamp", up(1.71), Vec3::new(0.18, 0.4, 0.18));
+        let t = self.touchable(t);
         let out = Kick::Flips {
             by: Vec3::ZERO,
             turn: Quat::IDENTITY,
@@ -1480,12 +1480,7 @@ impl Library {
         self.moving(m, glass.at(c, rot, kind::CLEAR, [1.0, 0.86, 0.62, 0.1]));
         let lit = self.mover(c, Motion::Still, 0.0, Some(m));
         self.moving(lit, flame(c - Vec3::Y * 0.13, (0.07, 0.17), [1.0, 0.62, 0.26, 6.0]));
-        let t = Touchable::new(
-            "A floating lantern",
-            "tap it",
-            c + Vec3::Y * 0.03,
-            Vec3::new(0.5, 0.82, 0.5),
-        );
+        let t = Touchable::new("A floating lantern", c + Vec3::Y * 0.03, Vec3::new(0.5, 0.82, 0.5));
         let t = self.touchable(t.struck().riding(m));
         // Rocking about its middle, its top toward and away from the middle of the well.
         let axis = Vec3::Y.cross(c.with_y(0.0)).normalize_or(Vec3::X);
@@ -1663,12 +1658,7 @@ impl Library {
         let swing = self.mover(pin, Motion::Still, 0.0, None);
         let foot = at(0.0, -0.33, 0.4);
         self.moving(swing, bell.at(foot, rot, kind::METAL, rgba([0.62, 0.44, 0.16], 1.0)));
-        let t = Touchable::new(
-            "The familiars' bell",
-            "ring them home",
-            at(0.0, -0.19, 0.4),
-            Vec3::splat(0.36),
-        );
+        let t = Touchable::new("The familiars' bell", at(0.0, -0.19, 0.4), Vec3::splat(0.36));
         let t = self.touchable(t.turned(rot).does(Does::Recall));
         let rings = Kick::Ring {
             axis: n,
@@ -1813,12 +1803,7 @@ impl Library {
         let pitch = PLAN_NAMES.em * 1.5;
         self.inscribe("YOU ARE", PLAN_NAMES, legend + Vec3::Y * pitch * 0.5, n, 0.18);
         self.inscribe("HERE", PLAN_NAMES, legend - Vec3::Y * pitch * 0.5, n, 0.18);
-        let t = Touchable::new(
-            "A plan of the library",
-            "study it",
-            board(0.0, 0.0, 0.05),
-            PLAN_BOARD.extend(0.1),
-        );
+        let t = Touchable::new("A plan of the library", board(0.0, 0.0, 0.05), PLAN_BOARD.extend(0.1));
         let t = self.touchable(t.turned(rot).does(Does::Plan));
         self.cue(Cue::new(When::Touched(t), Sfx::Page, board(0.0, 0.0, 0.05), 0.35));
     }

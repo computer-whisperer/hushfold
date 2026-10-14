@@ -38,8 +38,9 @@ pub mod kind {
     pub const RUG: u32 = 7;
     pub const PLAQUE: u32 = 8;
     /// A leaded window, the moonlit night beyond it (lit by it, not by the room): color
-    /// the glass's glow, and in w how bright. param 1: a skylight (laid flat, still),
-    /// the real night sky through it with the moon and stars, seen along the eye's ray.
+    /// the glass's glow, and in w how bright. param 1: a skylight, the real night sky
+    /// through it with the moon and stars, seen along the eye's ray; param 3: the same
+    /// without leading (an eyepiece's field).
     pub const GLASS: u32 = 9;
     pub const VEIL: u32 = 10;
     pub const SHAFT: u32 = 11;
@@ -127,6 +128,12 @@ pub struct Inst {
     /// posed), so its grain, facets and leaves stay where they were on it; nothing
     /// else moves.
     pub moved: [f32; 3],
+}
+
+/// Whether `i` shows the night sky (`kind::GLASS` param 1), drawn in a pipeline of its
+/// own.
+fn sky(i: &Inst) -> bool {
+    i.kind == kind::GLASS && i.param & 1 == 1
 }
 
 impl Inst {
@@ -476,8 +483,10 @@ pub struct Renderer {
     /// Fretwork, fixed and moving, drawn apart from the rest (see `fret_pipe`).
     static_fret: mesh::Batch,
     dyn_fret: mesh::Batch,
-    /// Skylights (`kind::GLASS` param 1), drawn with `sky_pipe`.
+    /// Skylights (`kind::GLASS` param 1), drawn with `sky_pipe`, laid down and per
+    /// frame.
     static_sky: mesh::Batch,
+    dyn_sky: mesh::Batch,
     text_buf: GrowBuf<Glyph>,
     dyn_batch: mesh::Batch,
     /// Books on the move, drawn apart from the other dynamic things (see `book_pipe`).
@@ -1105,6 +1114,7 @@ impl Renderer {
             static_fret: mesh::Batch::new(&device, "fretwork", 64),
             dyn_fret: mesh::Batch::new(&device, "moving fretwork", 64),
             static_sky: mesh::Batch::new(&device, "skylights", 16),
+            dyn_sky: mesh::Batch::new(&device, "skylights per frame", 4),
             text_buf: GrowBuf::new(&device, "lettering", 1024),
             dyn_batch: mesh::Batch::new(&device, "dynamic", 16384),
             dyn_books_buf: GrowBuf::new(&device, "dynamic books", 1024),
@@ -1338,13 +1348,12 @@ impl Renderer {
     pub fn set_static(&mut self, insts: &[Inst], meshes: &[mesh::Mesh]) {
         self.meshes.set_library(&self.device, &self.queue, meshes);
         let fret = |i: &&Inst| i.kind == kind::FRET;
-        let sky = |i: &&Inst| i.kind == kind::GLASS && i.param == 1;
         self.static_batch
             .upload(&self.device, &self.queue, insts.iter().filter(|i| !fret(i) && !sky(i)));
         self.static_fret
             .upload(&self.device, &self.queue, insts.iter().filter(fret));
         self.static_sky
-            .upload(&self.device, &self.queue, insts.iter().filter(sky));
+            .upload(&self.device, &self.queue, insts.iter().filter(|i| sky(i)));
     }
 
     /// The library's lettering.
@@ -1419,7 +1428,9 @@ impl Renderer {
         self.dyn_books_buf.upload(&self.device, &self.queue, books);
         let fret = |i: &&Inst| i.kind == kind::FRET;
         self.dyn_batch
-            .upload(&self.device, &self.queue, others.iter().filter(|i| !fret(i)));
+            .upload(&self.device, &self.queue, others.iter().filter(|i| !fret(i) && !sky(i)));
+        self.dyn_sky
+            .upload(&self.device, &self.queue, others.iter().filter(|i| sky(i)));
         self.dyn_fret
             .upload(&self.device, &self.queue, others.iter().filter(fret));
         let clear = |i: &&Inst| i.kind == kind::CLEAR;
@@ -1516,6 +1527,7 @@ impl Renderer {
             self.meshes.draw(&mut rp, &self.dyn_fret);
             rp.set_pipeline(&self.sky_pipe);
             self.meshes.draw(&mut rp, &self.static_sky);
+            self.meshes.draw(&mut rp, &self.dyn_sky);
             if self.text_buf.len > 0 {
                 rp.set_pipeline(&self.text_pipe);
                 rp.set_bind_group(1, &self.text_bg, &[]);

@@ -705,7 +705,7 @@ fn furnace(lib: &mut Library, frame: &RoomFrame) {
     lib.sparks(embers);
     // Stoked, it draws up and flares, and a spurt of embers flies out and up.
     let body = frame.size(2.2, 2.6, b - f);
-    let stoked = lib.touchable(Touchable::new("The athanor", "stoke it", frame.at(0.0, mid, 1.3), body));
+    let stoked = lib.touchable(Touchable::new("The athanor", frame.at(0.0, mid, 1.3), body));
     let flare = Kick::Flares { glow: 1.8, secs: 3.0 };
     lib.reacting(burning, Reacts::new(stoked, flare));
     lib.cue(Cue::new(When::Touched(stoked), Sfx::Stoke, mouth, 0.5));
@@ -923,12 +923,7 @@ fn bench(lib: &mut Library, frame: &RoomFrame, s: f32, glass: &Glassware) {
     lib.translucent(steam.inst(lip + up * 0.27, Quat::IDENTITY, kind::MIST, [0.85, 0.88, 0.9, 0.5]));
     // Tapped, it rings, its brew brightens and boils up: bubbles of light rising out
     // of its neck, and a puff of steam.
-    let tapped = Touchable::new(
-        "A bubbling flask",
-        "tap it",
-        lamp + up * 0.2,
-        Vec3::new(0.16, 0.4, 0.16),
-    );
+    let tapped = Touchable::new("A bubbling flask", lamp + up * 0.2, Vec3::new(0.16, 0.4, 0.16));
     let tapped = lib.touchable(tapped);
     lib.reacting(brewing, Reacts::new(tapped, Kick::Flares { glow: 2.5, secs: 1.6 }));
     let ting = Pitch::Step(if s > 0.0 { 9 } else { 8 });
@@ -1336,7 +1331,7 @@ fn transmutation(lib: &mut Library, frame: &RoomFrame) {
     );
     // Touched, or struck by a book, it spins up and slows again, flaring and chiming a
     // step up a phrase each time.
-    let stone_box = Touchable::new("The red stone", "touch it", stone, Vec3::splat(0.32));
+    let stone_box = Touchable::new("The red stone", stone, Vec3::splat(0.32));
     let touched = lib.touchable(stone_box.riding(float).struck());
     let whirl = Kick::Spin {
         axis: Vec3::Y,

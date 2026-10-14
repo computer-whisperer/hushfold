@@ -731,7 +731,6 @@ impl Library {
         // touched, and swing back to rest.
         let t = Touchable::new(
             "The curtains",
-            "stir them",
             m.at(Vec3::new(0.0, (foot + tie) * 0.5, 0.22)),
             Vec3::new(3.3, tie - foot + 0.1, 0.44),
         );
@@ -932,16 +931,10 @@ impl Library {
         // to rest; brushed past below it, it stirs a little. (The brush has a box of
         // its own at the foot, out of the aim's reach: a box is brushed only while its
         // middle is less than three metres over the feet.)
-        let t = Touchable::new(
-            "A tapestry",
-            "stir it",
-            m.at(Vec3::new(0.0, mid, 0.15)),
-            Vec3::new(w, h, 0.3),
-        );
+        let t = Touchable::new("A tapestry", m.at(Vec3::new(0.0, mid, 0.15)), Vec3::new(w, h, 0.3));
         let struck = self.touchable(t.turned(m.rot(0.0)).struck().reach(5.0));
         let foot = Touchable::new(
             "A tapestry",
-            "stir it",
             m.at(Vec3::new(0.0, mid - h * 0.5, 0.15)),
             Vec3::new(w, 0.2, 0.3),
         );
@@ -1137,7 +1130,6 @@ impl Library {
         }
         let t = Touchable::new(
             "The great map",
-            "nudge it",
             m.at(Vec3::new(0.0, y, 0.2)),
             Vec3::new(w + 0.5, h + 0.2, 0.4),
         );
@@ -1207,7 +1199,6 @@ impl Library {
         };
         let t = Touchable::new(
             "The clock's cord",
-            "pull it",
             (top + end) * 0.5 - Vec3::Y * 0.15,
             Vec3::new(0.18, 1.0, 0.18),
         );
@@ -1587,7 +1578,6 @@ impl Library {
         self.moving(bell, lip);
         let t = Touchable::new(
             "The recall bell",
-            "ring it",
             m.at(Vec3::new(0.0, bar_y - 0.24, out - 0.03)),
             Vec3::new(0.26, 0.48, 0.26),
         );
@@ -1729,7 +1719,6 @@ impl Library {
         lettered(self, "EAST WING", on(Vec2::new(22.2, 0.0)), 0.018, 0.3);
         let t = Touchable::new(
             "The plan of the library",
-            "look at it",
             m.at(Vec3::new(0.0, y, 0.03)),
             Vec3::new(w, h, 0.06),
         );
@@ -2006,13 +1995,8 @@ impl Library {
         let across = along * Quat::from_rotation_x(FRAC_PI_2);
         self.moving(lamp, tube.inst(axis + Vec3::Y * 0.035, across, kind::EMISSIVE, lit));
         self.light_riding(lamp, p + Vec3::Y * 0.25, 3.2, [1.0, 0.82, 0.55], 0.7, LightKind::Static);
-        let lamp_box = Touchable::new(
-            "A banker's lamp",
-            "switch it off",
-            p + Vec3::Y * 0.23,
-            Vec3::new(0.44, 0.46, 0.2),
-        );
-        let t = self.touchable(lamp_box.toggles("switch it on"));
+        let lamp_box = Touchable::new("A banker's lamp", p + Vec3::Y * 0.23, Vec3::new(0.44, 0.46, 0.2));
+        let t = self.touchable(lamp_box);
         let off = Kick::Flips {
             by: Vec3::ZERO,
             turn: Quat::IDENTITY,
@@ -2134,7 +2118,7 @@ impl Library {
             .sized(Vec3::new(0.02, 2.0 * r + 0.16, 0.02));
         self.decor(rod.inst(o, axis, kind::METAL, brass));
         // Spun by hand, the heavens whirl round their pole a turn and a half, slowing.
-        let t = Touchable::new("The armillary sphere", "spin it", o, Vec3::new(1.15, 1.0, 1.15));
+        let t = Touchable::new("The armillary sphere", o, Vec3::new(1.15, 1.0, 1.15));
         let t = self.touchable(t);
         let spun = Kick::Spin {
             axis: pole,
@@ -2284,8 +2268,8 @@ impl Library {
         let at = top(Vec3::Y * (0.047 + 0.165));
         self.moving(turn, Inst::new(at, upright, leaf, kind::PARCHMENT, paper, 0));
         let size = Vec3::new(0.8, 0.14, 0.56);
-        let t = Touchable::new("The great book", "turn a leaf", on_desk(book + Vec3::Y * 0.07), size);
-        let t = self.touchable(t.turned(desk).toggles("turn it back"));
+        let t = Touchable::new("The great book", on_desk(book + Vec3::Y * 0.07), size);
+        let t = self.touchable(t.turned(desk));
         // A leaf of its own turned by hand, written on both sides: lying sunk in the
         // right-hand page, a touch turns it over onto the left, and back. Two halves of
         // the turn, one riding the other, as a turn past a half one can't be eased.
@@ -2918,12 +2902,7 @@ fn hearth_fire(lib: &mut Library, c: Vec3) -> u32 {
     }
     // Touched through the fireplace's mouth, across the hearthstone (the guard round
     // it, a solid, hides the fire itself from the aim).
-    let t = Touchable::new(
-        "The fire",
-        "poke it",
-        c + Vec3::new(0.0, 1.0, -0.9),
-        Vec3::new(2.8, 1.5, 0.5),
-    );
+    let t = Touchable::new("The fire", c + Vec3::new(0.0, 1.0, -0.9), Vec3::new(2.8, 1.5, 0.5));
     let t = lib.touchable(t);
     lib.reacting(fire, Reacts::new(t, Kick::Flares { glow: 1.8, secs: 3.0 }));
     lib.cue(Cue::new(When::Touched(t), Sfx::Stoke, c + Vec3::Y * 0.4, 0.5));

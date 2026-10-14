@@ -413,12 +413,16 @@ book moves, and saves never see a touch (each session starts untouched), so the
 generation tests pin it as they pin the rest.
 - **A touchable** is a box the aim finds (riding a mover if it moves, so a ladder's
   goes with it and a piece that waits for a finish can't be touched before it comes),
-  with a name and a verb for the crosshair's tip ("A library ladder · Left click push
-  it"; one that turns over between two states has a second verb, "put it out" / "light
-  it"). A click touches it; so can a thrown book passing through it (`struck`, at most
+  with a name for scripts. Aimed at, the crosshair only rings: a tip naming it and what
+  a click does ("A library ladder · Left click push it") was tried first, and written
+  over the view it spoiled the effect (the user, playing). A click touches it; so can a thrown book passing through it (`struck`, at most
   every quarter second, and once a book however long it passes through: a book along
   the Bestiary's dragon struck it five times a second) or walking near it (`brushed`, once a visit).
-- **The aim**: the nearest of a loose book, a posted familiar or a touchable takes it.
+- **The aim**: the nearest of a loose book, a posted familiar or a touchable takes it,
+  where the eye can see it. The guard round a piece (the box that keeps people and books
+  off a globe or a harpsichord, which stops sight) is seen through to a touchable
+  wholly inside it; a wall something stands out of is not. Touchables in guards used
+  to be found only within 30 cm of the guard's face, a small patch of a globe.
   A series' run on a shelf behind a touchable keeps the aim only while you carry a
   book of that series, so filing is never blocked; otherwise a click on the ladder in
   front of it pushes the ladder out of the way. (Runs always winning was tried first:
@@ -430,23 +434,31 @@ generation tests pin it as they pin the rest.
   between two states (moved, turned, scaled away, its glow and lights out), or a flare
   that settles. A mover can also heed the eye near it (`Heeds`): turn to watch it, or
   glow as it comes near. Sparks and sounds wait for a touch as for a finish
-  (`When::Touched`); tonal sounds can climb a phrase a step a touch, in the music's key.
-  Twelve sounds were made for touches (a ladder rolling, a whirr, a harp string, a
-  bell, a knock, a creak, a page, a click, a puff, a fire stirred, an owl, a purr).
+  (`When::Touched`, or only the touches that turn it over or back); tonal sounds can
+  climb a phrase a step a touch, in the music's key. Thirteen sounds were made for
+  touches (a ladder rolling, a whirr, a harp string, a bell, a knock, a creak, a page,
+  a click, a puff, a fire stirred, an owl, a purr, and a harpsichord's forty-nine
+  strings a semitone apart).
   Drifting sparks (motes, fireflies, petals) part round the player's body.
 - **What a touch can do in the game** (`Does`): seat the eye (a chair: it eases down
   over the seat, the HUD shows only how to stand, and a step or a press stands you up
   at once, even on the way down; the body never moves), put it to an eyepiece (the
-  same, the view narrowed), call every posted familiar home (a recall bell), or open
+  view darkens as the eye goes down to it and opens on a round field of the night sky,
+  the sky shader's own drawn on a pane before the eye, so it lies at infinity; looking
+  about there turns the instrument with the eye, within its mount, a little slower for
+  the magnification, and stepping back the eye looks where it did before), call every
+  posted familiar home (a recall bell), or open
   the plan of the library (a plan board: each storey's rooms where they stand, filled
   from the floor up in the department's colour as its books come home, veiled ones
   dark, finished ones edged in gold, and where you are).
 - **The kit's own pieces**: library ladders no longer slide by themselves; pushed, one
   rolls along its rail to the other end of its run and back again on the next push.
-  Reading chairs can be sat in, and a reading table's candle put out (a puff and a
-  wisp of smoke up its chimney, its light out) and lit again (a click and a few glints).
-- **Limits met in building with it**: the aim stops where sight is stopped (a piece
-  inside the hearth's guard is touched by a box in the fireplace's mouth); things high
+  Reading chairs can be sat in. Every candle within reach, whoever laid it down (a pass
+  at the end of generation over the small flames standing on their own, under 3.2 m over
+  their floor), is put out (a puff and a wisp of smoke, its light with it if one is its
+  own: the flickering light nearest it within 0.6 m) and lit again (a click and a few
+  glints); 14 in the Hall, 72 in the Great Library.
+- **Limits met in building with it**: things high
   on walls want more than the 3.5 m reach; brushing counts only for a box whose middle
   is under 3 m over the feet, so hung things are brushed through a second, unseen box
   (no size, no reach) beneath them; a turn of more than half round in `Flips` goes the
@@ -476,11 +488,12 @@ against a brief: one to three toys a room from its own character, warm and calm.
   across from each flight's head above): a night-blue board with the storey laid out as you
   stand, each room a panel in its colour named in gold, a ruby where you stand, and a gold
   star over every finished room.
-- **The Observatory.** The great telescope, looked through, takes the eye into its tube; the
-  view narrows to a round field of the night sky the skylight shows, the moon in its middle
-  behind smoked glass so its seas show, and once the room is in order a new star beside it.
-  (No line through its window reaches the moon, so the eyepiece looks 43° off the tube's
-  line, up toward it: the moon was the better thing to see.) Its crank turns the orrery a
+- **The Observatory.** The great telescope, looked through, puts the eye to its eyepiece,
+  looking up the tube past the window into the night sky; looking about turns the fork and
+  tips the tube with it, and once the room is in order a new star shines in the middle of the
+  field where the tube rests. (It was built first with the eye inside the tube looking 43°
+  off its line up at the moon through a small pane of sky: the view swung off the pane into
+  the tube as the mouse moved.) Its crank turns the orrery a
   year round in six seconds, each world as far as its year takes it, slowing with a whirr,
   the sun warming, and a small bell as they settle.
 - **The Alchemical Wing.** The athanor, stoked, flares with its light and throws embers. The
@@ -524,8 +537,10 @@ against a brief: one to three toys a room from its own character, warm and calm.
   given a turn, spin on and slow, their wheels kept in mesh.
 - **The Music Room.** Each pluck of the harp plays the next note of a run up its strings, which
   flare, and the notes over it light in turn; its strings brighten as you come near. The
-  harpsichord's keyboard is laid key by key, and the pentatonic naturals of its middle octaves
-  play, each dipping. Each chime, clicked or hit by a thrown book, rings its own step and swings.
+  harpsichord's keyboard is laid key by key, and every key plays its own note, dipping: four
+  octaves and a note a semitone apart, its C the music's key note so the naturals play its
+  major scale (eleven pentatonic naturals played at first, and the rest of the keyboard was
+  dead to the touch). Each chime, clicked or hit by a thrown book, rings its own step and swings.
 - **The Weatherhouse.** Tapped, the cloud in its jar darkens a moment and showers inside the
   glass. The wind chimes ring when touched or struck by a thrown book (the draught carries books
   aside, so hitting one is a small game). Spun, the anemometer whirls and runs down; tapped, the
@@ -545,7 +560,6 @@ against a brief: one to three toys a room from its own character, warm and calm.
   steps (`Pitch::Phrase`) so a harp plays a tune; an owl that looks about while unwatched; a
   one-sided swing for cloth on a wall; names that aren't `&'static` (a department's banner).
 - **Sounds:** a low bell (great clocks, an organ), cloth (banners, curtains), stone.
-- **Rendering:** sky glass on a mover, and a pane of it without leading (the telescope's field).
 
 ## Loose books
 Every book not shelved or carried is loose (`src/loose.rs`), simulated with

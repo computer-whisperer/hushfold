@@ -14,7 +14,7 @@ use super::hearth_library::{candle, turned_leg};
 use super::*;
 use crate::audio::Sfx;
 use crate::library::touch::{Heeds, Kick, Reacts, Touchable};
-use std::f32::consts::FRAC_PI_2;
+use std::f32::consts::{FRAC_PI_2, PI};
 
 /// Where the two rows of cases stand (outward), and where the aisle between their
 /// ends begins either side of the middle.
@@ -880,7 +880,7 @@ fn harp(lib: &mut Library, frame: &RoomFrame, a: f32, o: f32) {
     let fin = Finish::Room(frame.dept);
     // Plucked, it plays the next note of a run up its strings, which flare and settle;
     // they brighten as you come near, and the notes over it light in turn.
-    let t = Touchable::new("A harp", "pluck it", p(0.35, 1.01), frame.size(0.44, 1.78, 0.9));
+    let t = Touchable::new("A harp", p(0.35, 1.01), frame.size(0.44, 1.78, 0.9));
     let t = lib.touchable(t);
     let middle = p(0.38, 1.1);
     lib.cue(Cue::new(When::Touched(t), Sfx::Pluck, middle, 0.5).pitched(Pitch::Climb(11)));
@@ -1250,40 +1250,35 @@ fn harpsichord(lib: &mut Library, frame: &RoomFrame, a: f32, o: f32) {
 
 /// Naturals across the keyboard: four octaves from C, and the C over them.
 const NATURALS: usize = 29;
-/// Where in an octave's naturals the pentatonic scale's steps are (C D E G A).
-const PENTATONIC: [usize; 5] = [0, 1, 2, 4, 5];
 
-/// A harpsichord's keyboard across `a` ± 0.42, from `k0` (its front) to `k1`, its
-/// naturals' tops at `top`: naturals and the sharps between them. The naturals of the
-/// pentatonic scale in its middle two octaves can be played, each its own step of the
-/// scale, dipping as it is played.
+/// The harpsichord's keyboard on `top`, from `k0` (its front) to `k1` across the
+/// case at `a`: its naturals and sharps, each touched to play its own note a semitone
+/// from the next (its C the music's key note, so the naturals play its major scale),
+/// its front dipping, hinged at the back.
 fn keyboard(lib: &mut Library, frame: &RoomFrame, a: f32, (k0, k1): (f32, f32), top: f32) {
     let pitch = 0.84 / NATURALS as f32;
     let left = a - 0.42;
-    let played: Vec<usize> = (0..11).map(|k| 7 + 7 * (k / 5) + PENTATONIC[k % 5]).collect();
+    // Each key, its box (across, out, up) and its look, by the semitone it plays.
+    let mut keys = Vec::new();
+    let mut semitone = 0;
     for i in 0..NATURALS {
         let x = left + i as f32 * pitch;
-        let key = piece(
-            frame,
-            (x + 0.001, x + pitch - 0.001),
-            (k0, k1),
-            (top - 0.02, top),
-            kind::PAPER,
-            [0.0; 3],
-        );
-        let Some(step) = played.iter().position(|&n| n == i) else {
-            lib.decor(key);
-            continue;
-        };
-        let mid = x + pitch * 0.5;
-        let t = Touchable::new(
-            "A harpsichord key",
-            "play it",
-            frame.at(mid, (k0 - 0.01 + k1) * 0.5, top + 0.01),
-            frame.size(pitch, 0.06, k1 - k0 + 0.01),
-        );
-        let t = lib.touchable(t);
-        // Hinged at its back, so its front dips.
+        let natural = ((x + 0.001, x + pitch - 0.001), (k0, k1), (top - 0.02, top));
+        keys.push((semitone, natural, kind::PAPER, [0.0; 3]));
+        // A sharp after each octave's C, D, F, G and A, raised at the back.
+        if i + 1 < NATURALS && !matches!(i % 7, 2 | 6) {
+            let x = x + pitch;
+            let sharp = ((x - pitch * 0.3, x + pitch * 0.3), (k0 + 0.1, k1), (top, top + 0.015));
+            keys.push((semitone + 1, sharp, kind::PLAIN, [0.03, 0.03, 0.03]));
+            semitone += 1;
+        }
+        semitone += 1;
+    }
+    for (note, (across, out, up), look, rgb) in keys {
+        let key = piece(frame, across, out, up, look, rgb);
+        let mid = (across.0 + across.1) * 0.5;
+        let (lo, hi) = frame.boxed(across.0, across.1, out.0 - 0.005, out.1, up.0, up.1 + 0.003);
+        let t = lib.touchable(Touchable::new("A harpsichord key", (lo + hi) * 0.5, hi - lo));
         let m = lib.mover(frame.at(mid, k1, top), Motion::Still, 0.0, None);
         lib.moving(m, key);
         let dips = Kick::Goes {
@@ -1294,22 +1289,7 @@ fn keyboard(lib: &mut Library, frame: &RoomFrame, a: f32, (k0, k1): (f32, f32), 
         };
         lib.reacting(m, Reacts::new(t, dips));
         let at = frame.at(mid, k0, top);
-        lib.cue(Cue::new(When::Touched(t), Sfx::Pluck, at, 0.4).pitched(Pitch::Step(step)));
-    }
-    // The sharps, after each octave's C, D, F, G and A.
-    for i in 0..NATURALS - 1 {
-        if matches!(i % 7, 2 | 6) {
-            continue;
-        }
-        let x = left + (i + 1) as f32 * pitch;
-        lib.decor(piece(
-            frame,
-            (x - pitch * 0.3, x + pitch * 0.3),
-            (k0 + 0.1, k1),
-            (top, top + 0.015),
-            kind::PLAIN,
-            [0.03, 0.03, 0.03],
-        ));
+        lib.cue(Cue::new(When::Touched(t), Sfx::Harpsichord, at, 0.4).pitched(Pitch::Step(note)));
     }
 }
 
@@ -1437,7 +1417,7 @@ fn chimes(lib: &mut Library, frame: &RoomFrame, a: f32, o: f32) {
         // away (aslant, so it is seen to from in front, but never as far as the next
         // tube); stirring the while slower than that, and only a little way.
         let middle = hang - Vec3::Y * (0.05 + len * 0.5);
-        let t = Touchable::new("A chime", "ring it", middle, frame.size(0.228, len + 0.06, 0.52));
+        let t = Touchable::new("A chime", middle, frame.size(0.228, len + 0.06, 0.52));
         let t = lib.touchable(t.struck());
         let swings = TAU * libm::sqrtf((0.05 + len * 0.66) / 9.81);
         let stir = Motion::Swing {
@@ -1475,9 +1455,9 @@ fn chimes(lib: &mut Library, frame: &RoomFrame, a: f32, o: f32) {
     guard(lib, frame, (a - w - 0.1, a + w + 0.1), (o - 0.26, o + 0.26), top + 0.1);
 }
 
-/// A double bass leaning in its stand at `a`, `o`.
+/// A double bass leaning back in its stand at `a`, `o`, its strings toward the room.
 fn double_bass(lib: &mut Library, frame: &RoomFrame, a: f32, o: f32) {
-    let q = frame.turn() * Quat::from_rotation_x(0.12);
+    let q = frame.turn() * Quat::from_rotation_y(PI) * Quat::from_rotation_x(-0.12);
     let base = frame.at(a, o, 0.0);
     let at = |x: f32, y: f32, z: f32| base + q * Vec3::new(x, y, z);
     let body = rgba([0.4, 0.15, 0.05], 1.0);

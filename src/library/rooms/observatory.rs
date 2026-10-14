@@ -643,12 +643,7 @@ fn orrery(lib: &mut Library, frame: &RoomFrame) {
     guard(lib, frame, (-0.7, 0.7), (COURT - 0.7, COURT + 0.7), 0.85);
     // The drum and the column within its guard, so the books heaped round it keep the
     // aim; the crank is aimed at through the drum behind it.
-    let orrery = Touchable::new(
-        "The orrery",
-        "turn its crank",
-        base + up * 1.05,
-        frame.size(1.4, 2.1, 1.4),
-    );
+    let orrery = Touchable::new("The orrery", base + up * 1.05, frame.size(1.4, 2.1, 1.4));
     let cranked = lib.touchable(orrery);
     lib.cue(Cue::new(When::Touched(cranked), Sfx::Whirr, base + up * 1.4, 0.45));
     // A small bell as the year comes round and the worlds settle.
@@ -1040,21 +1035,19 @@ fn telescope(lib: &mut Library, frame: &RoomFrame) {
             ),
         );
     }
-    // Looked through, the eye goes into the tube by its pivot, where the slow swing
-    // hardly moves it, and the view narrows onto the moon. The tube looks out of the
-    // window, but the moon is high: the eyepiece finds it all the same. The eye sits
-    // just off the axis, so the drawtube slanting up from it stays inside the tube.
+    // Looked through, the eye goes to the eyepiece, looking up the tube at the night
+    // sky past the window; looking about turns the fork and tips the tube with it.
+    // Once the room is in order, the new star is in the middle of its field.
     let room = Finish::Room(frame.dept);
-    let side = (MOON - d * MOON.dot(d)).normalize();
-    let eye = pivot + d * 0.08 - side * 0.05;
-    eyepiece(lib, room, eye);
     let peer = Does::Peer {
-        eye,
-        look: MOON,
-        zoom: 2.8,
+        eye: pivot - d * 1.65,
+        look: d,
+        zoom: 3.0,
+        aim: Some((fork, scope)),
+        found: Some(room),
     };
     let tube_box = Vec3::new(0.36, 2.95, 0.36);
-    let looked = Touchable::new("The great telescope", "look through it", pivot + d * 0.175, tube_box);
+    let looked = Touchable::new("The great telescope", pivot + d * 0.175, tube_box);
     let looked = lib.touchable(looked.turned(rot).riding(scope).does(peer));
     lib.cue(Cue::new(When::Touched(looked), Sfx::Click, pivot - d * 1.4, 0.3).after(0.5));
     // What it was looking for: once the room is in order, a new star in the window where
@@ -1090,79 +1083,4 @@ fn telescope(lib: &mut Library, frame: &RoomFrame) {
         rgba: [0.85, 0.9, 1.0, 3.0],
         ..Sparks::burst(room, found - frame.out() * 0.1)
     });
-}
-
-/// The quarries of a sky pane's leading (`kind::GLASS`, the shader's `quarries`) are
-/// diamonds whose middles lie this far either side of the leads crossing at the
-/// pane's middle (the next is as far up and down again).
-const QUARRY_MIDDLE: f32 = 0.1 / 1.3;
-
-/// Toward the moon of the night sky the skylight shows (the shader's `MOON`), up the
-/// atrium's moonbeams (great.rs).
-const MOON: Vec3 = Vec3::new(-0.240_007_7, 0.960_030_7, -0.144_004_6);
-/// The moon's apparent radius there (radians; the shader's `MOON_R`).
-const MOON_R: f32 = 0.05;
-/// The telescope's drawtube, from the eye to the sky's pane, and its radius: small
-/// enough to stay inside the tube however it swings.
-const DRAWTUBE: f32 = 0.16;
-const FIELD: f32 = 0.035;
-
-/// What the telescope shows from `eye`, looking up at the moon: a dark drawtube and, at
-/// its end, a pane of the night sky as the skylight shows it (`kind::GLASS` param 1,
-/// seen along the eye's ray, so it lies at infinity), the moon in the middle of it
-/// behind smoked glass that dims it to show its seas. All of it is small and close by
-/// the eye, inside the telescope's tube, where no one outside sees it. Once the room is
-/// in order a new star shines beside the moon.
-fn eyepiece(lib: &mut Library, room: Finish, eye: Vec3) {
-    let drawtube = lib.turned_open(&[(0.5, 0.0), (0.5, 1.0)], 96);
-    lib.decor(drawtube.between(
-        eye - MOON * 0.02,
-        eye + MOON * DRAWTUBE,
-        2.0 * FIELD,
-        kind::PLAIN,
-        [0.012, 0.01, 0.009, 1.0],
-    ));
-    // The leads of a sky pane's glass cross at the middle of its box, so an unseen
-    // point widens this one's bounds to put the middle of a quarry under the field.
-    let rim = FIELD + 0.004;
-    let mut pane = Mesh::default();
-    let flat = Quat::from_rotation_x(FRAC_PI_2);
-    pane.add(
-        &Mesh::cylinder(96),
-        Vec3::ZERO,
-        flat,
-        Vec3::new(2.0 * rim, 0.002, 2.0 * rim),
-    );
-    pane.vert(Vec3::X * -(2.0 * QUARRY_MIDDLE + rim), Vec3::Z);
-    let pane = lib.shape(pane);
-    // Facing the eye, upright as it sees.
-    let right = MOON.cross(Vec3::Y).normalize();
-    let up = right.cross(MOON);
-    let facing = Quat::from_mat3(&Mat3::from_cols(right, up, -MOON));
-    let sky = pane.at(eye + MOON * DRAWTUBE, facing, kind::GLASS, [0.32, 0.42, 0.85, 1.0]);
-    lib.decor(Inst { param: 1, ..sky });
-    // Smoked glass over the moon alone, its halo left as it is. Clear glass is drawn
-    // from both its faces, so a disc of it hides twice: under a third comes through.
-    let smoked = lib.shape(Mesh::cylinder(64));
-    let near = DRAWTUBE * 0.4;
-    let across = 2.0 * near * libm::tanf(MOON_R) * 1.01;
-    let filter = smoked.sized(Vec3::new(across, 0.0004, across));
-    let face_on = Quat::from_rotation_arc(Vec3::Y, MOON);
-    lib.translucent(filter.inst(eye + MOON * near, face_on, kind::CLEAR, [0.02, 0.02, 0.025, 0.45]));
-    // The new star, up and to the right of the moon, with spikes as a bright star has.
-    let at = eye + MOON * (DRAWTUBE * 0.75) + (right * 0.75 + up * 0.66) * (FIELD * 0.5);
-    let star = [1.0, 0.92, 0.75, 5.0];
-    let glints = [
-        Inst::new(at, facing, Vec3::new(0.0032, 0.00012, 0.0001), kind::EMISSIVE, star, 1),
-        Inst::new(at, facing, Vec3::new(0.00012, 0.0032, 0.0001), kind::EMISSIVE, star, 1),
-        Inst::new(
-            at,
-            facing * Quat::from_rotation_z(PI / 4.0),
-            Vec3::new(0.0004, 0.0004, 0.0001),
-            kind::EMISSIVE,
-            star,
-            1,
-        ),
-    ];
-    lib.waiting(at, Awaits::new(room, Change::grows(0.0)).after(5.5).over(2.5), glints);
 }

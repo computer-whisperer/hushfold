@@ -391,6 +391,7 @@ impl Library {
             Layout::Hall => hall::build(&mut lib, &mut rng),
             Layout::Great => great::build(&mut lib, &mut rng),
         }
+        lib.snuffable_candles();
         lib.line_up();
         lib
     }

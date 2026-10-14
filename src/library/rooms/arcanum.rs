@@ -354,7 +354,7 @@ fn crystal(
         "A floating crystal"
     };
     let wide = (r * 2.4).max(0.16);
-    let t = Touchable::new(name, "spin it", at, Vec3::new(wide, size, wide));
+    let t = Touchable::new(name, at, Vec3::new(wide, size, wide));
     let t = lib.touchable(t.turned(tilt).riding(m).struck());
     let spun = Kick::Spin {
         axis,
@@ -472,12 +472,7 @@ fn rune_circle(lib: &mut Library, f: &RoomFrame) {
     let wakes = Kick::Flares { glow: 2.0, secs: 2.5 };
     let mut m = None;
     for turn in [0.0, FRAC_PI_4] {
-        let floor = Touchable::new(
-            "The rune circle",
-            "wake it",
-            middle + Vec3::Y * 0.01,
-            Vec3::new(5.9, 0.02, 5.9),
-        );
+        let floor = Touchable::new("The rune circle", middle + Vec3::Y * 0.01, Vec3::new(5.9, 0.02, 5.9));
         let t = lib.touchable(floor.turned(f.turn() * Quat::from_rotation_y(turn)));
         let wake = lib.mover(middle, Motion::Still, 0.0, m);
         lib.reacting(wake, Reacts::new(t, wakes));
@@ -729,7 +724,6 @@ fn lectern(lib: &mut Library, f: &RoomFrame, s: f32, o: f32, k: usize) {
     // as the lectern's guard hides all but the book's top from the aim.
     let shut = Touchable::new(
         "A chained grimoire",
-        "rattle its chain",
         point(Vec3::new(0.0, -0.01, 0.02)),
         Vec3::new(0.64, 0.14, 0.5),
     );

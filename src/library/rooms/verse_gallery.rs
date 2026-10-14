@@ -675,7 +675,7 @@ fn sat_in(lib: &mut Library, at: &Spot, name: &'static str, (middle, size): (Vec
         eye: at.at + at.q * seat,
         facing: at.q * facing,
     };
-    let it = Touchable::new(name, "sit", at.at + at.q * middle, size);
+    let it = Touchable::new(name, at.at + at.q * middle, size);
     let t = lib.touchable(it.turned(at.q).does(sit));
     lib.cue(Cue::new(When::Touched(t), Sfx::Creak, at.at + Vec3::Y * 0.4, 0.4));
 }
@@ -877,7 +877,6 @@ fn lectern(lib: &mut Library, f: &RoomFrame, a: f32, words: bool) {
     let on_page = |p: Vec3| at.at + at.q * (c + q * p);
     let read = Touchable::new(
         "An open book of verse",
-        "start a new verse",
         at.at + at.q * (desk + slope * Vec3::Y * 0.05),
         Vec3::new(0.64, 0.12, 0.48),
     );
@@ -1123,10 +1122,10 @@ fn cranes(lib: &mut Library, f: &RoomFrame, rings: [u32; 2]) {
         );
         // Both go with its thread, so neither is there once it has flown. Under it,
         // a point nothing aims at, only walked past.
-        let nudge = Touchable::new("A paper crane", "set it swinging", bird.at, Vec3::new(0.5, 0.3, 0.5));
+        let nudge = Touchable::new("A paper crane", bird.at, Vec3::new(0.5, 0.3, 0.5));
         let t = lib.touchable(nudge.turned(bird.rot).riding(held).struck());
         let below = Vec3::new(back.x, f.y + 1.0, back.z);
-        let under = Touchable::new("The air under a crane", "", below, Vec3::ZERO);
+        let under = Touchable::new("The air under a crane", below, Vec3::ZERO);
         let under = lib.touchable(under.reach(0.0).brushed(0.9).riding(held));
         // As a pendulum the length of its thread swings.
         let period = TAU * libm::sqrtf((hook.y - bird.at.y) / 9.8);

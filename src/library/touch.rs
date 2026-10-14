@@ -9,6 +9,7 @@
 //! that calls the familiars home, a plan of the library.
 
 use super::Library;
+use super::celebrate::Finish;
 use super::motion::Pose;
 use crate::world::ray_box;
 use glam::{Quat, Vec3};
@@ -19,17 +20,13 @@ use std::f32::consts::PI;
 pub const REACH: f32 = 3.5;
 
 /// Something to touch: found by a ray through its box (centre `at`, turned `rot`,
-/// `half` its size each way), called `name`, touched to `verb` (the crosshair's tip:
-/// "A library ladder · [take] push it"). The aim stops where sight is stopped, so a
+/// `half` its size each way), called `name` (for scripts and the reader: the
+/// crosshair only rings, saying nothing over the view). The aim stops where sight is stopped, so a
 /// box inside a solid that stops sight (a hearth's guard) is never found: put it where
 /// the eye can reach it.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Touchable {
     pub name: &'static str,
-    pub verb: &'static str,
-    /// What touching it does in words after an odd number of touches, for one that
-    /// turns over (a candle put out, then lit again).
-    pub again: Option<&'static str>,
     pub at: Vec3,
     pub rot: Quat,
     pub half: Vec3,
@@ -59,12 +56,17 @@ pub enum Does {
         eye: Vec3,
         facing: Vec3,
     },
-    /// An eyepiece: the eye goes to `eye`, looking along `look`, magnified `zoom` times,
-    /// until you walk on.
+    /// An eyepiece: the eye goes to `eye`, looking along `look` into the night sky,
+    /// magnified `zoom` times, until you walk on. Looking about there turns `aim` (a
+    /// mover turned about the vertical, and one riding it tipped about its axle,
+    /// the way `look` points at rest: a telescope's fork and tube) with the eye.
+    /// Once `found` is finished, a new star shines in the middle of the field.
     Peer {
         eye: Vec3,
         look: Vec3,
         zoom: f32,
+        aim: Option<(u32, u32)>,
+        found: Option<Finish>,
     },
     /// Every familiar at its post comes home to the shoulder.
     Recall,
@@ -75,11 +77,9 @@ pub enum Does {
 impl Touchable {
     /// A box `size` round `at`, square to the world (`turned` to turn it), touched by a
     /// click from within `REACH`.
-    pub fn new(name: &'static str, verb: &'static str, at: Vec3, size: Vec3) -> Touchable {
+    pub fn new(name: &'static str, at: Vec3, size: Vec3) -> Touchable {
         Touchable {
             name,
-            verb,
-            again: None,
             at,
             rot: Quat::IDENTITY,
             half: size * 0.5,
@@ -89,22 +89,6 @@ impl Touchable {
             does: Does::Nothing,
             rides: None,
             see_through: false,
-        }
-    }
-
-    /// Touched once (and every other time after), what touching it does is `again`.
-    pub fn toggles(self, again: &'static str) -> Touchable {
-        Touchable {
-            again: Some(again),
-            ..self
-        }
-    }
-
-    /// What touching it does in words, touched `count` times so far.
-    pub fn verb_after(&self, count: u32) -> &'static str {
-        match self.again {
-            Some(again) if count % 2 == 1 => again,
-            _ => self.verb,
         }
     }
 
@@ -623,7 +607,7 @@ mod tests {
     /// A ray finds a turned box where it is, and misses beside it.
     #[test]
     fn rays_find_turned_boxes() {
-        let t = Touchable::new("A box", "touch it", Vec3::new(0.0, 1.0, -3.0), Vec3::new(2.0, 0.2, 0.2))
+        let t = Touchable::new("A box", Vec3::new(0.0, 1.0, -3.0), Vec3::new(2.0, 0.2, 0.2))
             .turned(Quat::from_rotation_y(PI / 2.0));
         let hit = t.ray(Vec3::new(0.0, 1.0, 0.0), -Vec3::Z).expect("straight on");
         assert!((hit - 2.0).abs() < 1e-4, "{hit}");

@@ -534,12 +534,7 @@ fn fireplace(lib: &mut Library, frame: &RoomFrame) {
     // Poked, it flares and sparks fly up the flue, and a tongue of flame leaps up out
     // of the embers and sinks back: it waits under the hearth, where it is not seen
     // (flames are drawn only short of what is in front of them).
-    let poke = Touchable::new(
-        "The fire",
-        "poke it",
-        frame.at(0.0, fire_o, 0.42),
-        frame.size(1.1, 0.7, 0.44),
-    );
+    let poke = Touchable::new("The fire", frame.at(0.0, fire_o, 0.42), frame.size(1.1, 0.7, 0.44));
     let t = lib.touchable(poke);
     lib.reacting(burning, Reacts::new(t, Kick::Flares { glow: 1.6, secs: 2.5 }));
     let (leap_w, leap_h) = (0.7, 1.0);
@@ -960,7 +955,7 @@ fn armchair(lib: &mut Library, frame: &RoomFrame, a: f32, o: f32, facing: f32, r
         eye: c + q * Vec3::new(-0.06, SEATED_EYE, 0.0),
         facing: look,
     };
-    Touchable::new("An armchair", "sit", c + Vec3::Y * 0.675, frame.size(0.9, 1.35, 0.94)).does(sit)
+    Touchable::new("An armchair", c + Vec3::Y * 0.675, frame.size(0.9, 1.35, 0.94)).does(sit)
 }
 
 /// A ginger cat curled asleep in the chair at `a`, `o` (facing as `armchair`), once the
@@ -1048,7 +1043,6 @@ fn sleeping_cat(lib: &mut Library, frame: &RoomFrame, a: f32, o: f32, facing: f3
     let c = frame.at(a, o, 0.0);
     let pet = Touchable::new(
         "A ginger cat",
-        "pet it",
         c + q * Vec3::new(0.125, 0.825, 0.0),
         Vec3::new(0.65, 0.65, 0.6),
     )
@@ -1194,7 +1188,7 @@ fn sofa(lib: &mut Library, frame: &RoomFrame, a: f32, o: f32) -> Touchable {
         eye: frame.at(a, o - 0.08, SEATED_EYE),
         facing: frame.out(),
     };
-    Touchable::new("A sofa", "sit", (lo + hi) * 0.5, hi - lo).does(sit)
+    Touchable::new("A sofa", (lo + hi) * 0.5, hi - lo).does(sit)
 }
 
 /// A low round tea table at `a`, `o` on a turned pedestal: a teapot steaming, cups
@@ -1439,7 +1433,6 @@ fn knitting(lib: &mut Library, frame: &RoomFrame, a: f32, o: f32) {
     // if to show you, before they go back to it.
     let t = lib.touchable(Touchable::new(
         "A scarf knitting itself",
-        "admire it",
         hold - Vec3::Y * 0.17,
         frame.size(0.32, 0.62, 0.2),
     ));
@@ -1535,12 +1528,7 @@ fn spinning_wheel(lib: &mut Library, frame: &RoomFrame, a: f32, o: f32) {
     let wheel = lib.shape(m);
     let turning = lib.mover(hub, Motion::Spin { axis, rate: 0.5 }, 0.0, None);
     // Spun by hand, it runs on a while and slows back to its own pace.
-    let t = lib.touchable(Touchable::new(
-        "A spinning wheel",
-        "spin it",
-        hub,
-        frame.size(0.3, 0.66, 0.66),
-    ));
+    let t = lib.touchable(Touchable::new("A spinning wheel", hub, frame.size(0.3, 0.66, 0.66)));
     let spun = Kick::Spin {
         axis,
         angle: 6.0 * PI,

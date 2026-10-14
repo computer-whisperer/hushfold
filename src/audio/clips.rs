@@ -107,6 +107,7 @@ impl Banks {
                     Sfx::Stoke => (0..3).map(|_| stoke(&mut rng)).collect(),
                     Sfx::Hoot => (0..3).map(|_| hoot(&mut rng)).collect(),
                     Sfx::Purr => (0..2).map(|_| purr(&mut rng)).collect(),
+                    Sfx::Harpsichord => (0..KEYS).map(|k| harpsichord(&mut rng, k)).collect(),
                 };
                 bank.into_iter().map(Clip::from).collect()
             })
@@ -719,6 +720,35 @@ fn wade(rng: &mut StdRng) -> Vec<f32> {
 /// the D below middle C, and from the D above it.
 pub const PLUCKS: usize = 11;
 pub const BELLS: usize = 11;
+
+/// A harpsichord's keys: four octaves and a note, from the D two octaves below the
+/// one above middle C (the keyboard's lowest C, played in D).
+pub const KEYS: usize = 49;
+
+/// A harpsichord string, key `k` up from the lowest: plucked by a quill near its end,
+/// so bright with upper partials, a click as the quill passes, and dying quickly, the
+/// low strings ringing longer.
+fn harpsichord(rng: &mut StdRng, k: usize) -> Vec<f32> {
+    let f = midi_hz(38.0 + k as f32);
+    let tau = (1.4 * libm::powf(147.0 / f, 0.4)).clamp(0.35, 2.0);
+    let mut out = vec![0.0; secs(tau * 2.5 + 0.1)];
+    let parts: Vec<(f32, f32, f32)> = (1..=14)
+        .map(|n| {
+            let n = n as f32;
+            (
+                n,
+                (n * PI * 0.09).sin().abs() / n.powf(0.7),
+                tau / (1.0 + 0.35 * (n - 1.0)),
+            )
+        })
+        .collect();
+    tone(&mut out, 0, f, 1.0, &parts);
+    burst(&mut out, rng, 0, 0.012, (1800.0, 7000.0), 0.12, |t| {
+        ar(t, 0.0003, 0.002)
+    });
+    lowpass2(&mut out, 9000.0);
+    finish(out, 1.0)
+}
 
 /// A ladder rolling on brass wheels along the floor, its hooks running on the rail,
 /// and coming to rest with a soft knock.

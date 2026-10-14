@@ -2,7 +2,9 @@
 
 use crate::catalog;
 use crate::controls::{Act, Prompts};
-use crate::game::{Aim, Cheat, ECHO_SPEED, Game, Group, SPELLS, Tier, UPGRADES, Upg, spell_times, upg_costs, upg_def};
+use crate::game::{
+    Aim, Cheat, ECHO_SPEED, FIELD_SHOWN, Game, Group, SPELLS, Tier, UPGRADES, Upg, spell_times, upg_costs, upg_def,
+};
 use crate::library::{Finish, LabelKind, Layout, ROWS};
 use crate::saves::Save;
 use crate::settings::Settings;
@@ -253,6 +255,9 @@ fn play(ctx: &egui::Context, g: &Game, hud: &Hud, aspect: f32) {
     // and what the library has to say.
     if let Some(v) = g.player.view {
         let a = v.eased();
+        if !v.seat {
+            eyepiece(&painter, screen, a);
+        }
         let up = if v.seat { "stand up" } else { "step back" };
         let galley = painter.layout_no_wrap(
             format!("{} {up}", p.name(Act::Walk)),
@@ -555,11 +560,9 @@ fn play(ctx: &egui::Context, g: &Game, hud: &Hud, aspect: f32) {
             };
             tip = Some((t, INK));
         }
-        Aim::Touch(i) => {
-            painter.circle_stroke(c, 7.0, Stroke::new(1.5_f32, INK));
-            let t = &g.lib.touchables[i as usize];
-            let verb = t.verb_after(g.touches(i).count());
-            tip = Some((format!("{} · {} {verb}", t.name, p.name(Act::Take)), INK));
+        // Something to touch: only a ring, nothing written over the view.
+        Aim::Touch(_) => {
+            painter.circle_stroke(c, 6.0, Stroke::new(1.2_f32, INK.gamma_multiply(0.8)));
         }
         Aim::None => {
             painter.circle_filled(c, 2.0, INK.gamma_multiply(0.7));
@@ -819,6 +822,49 @@ fn play(ctx: &egui::Context, g: &Game, hud: &Hud, aspect: f32) {
         });
 
     notices(ctx, g, p, screen);
+}
+
+/// An eyepiece's vignette as the eye goes to it `k` of the way (eased): the view
+/// darkens while the eye goes down to it, and a round field opens onto the sky, its
+/// edge soft, a brass rim round it.
+fn eyepiece(painter: &egui::Painter, screen: Vec2, k: f32) {
+    let smooth = |a: f32, b: f32| {
+        let x = ((k - a) / (b - a)).clamp(0.0, 1.0);
+        x * x * (3.0 - 2.0 * x)
+    };
+    let (dark, open) = (smooth(0.25, FIELD_SHOWN), smooth(FIELD_SHOWN, 1.0));
+    if dark <= 0.0 {
+        return;
+    }
+    let c = Pos2::new(screen.x * 0.5, screen.y * 0.5);
+    let field = 0.44 * screen.x.min(screen.y) * open;
+    let outer = screen.length();
+    let black = |a: f32| Color32::from_black_alpha((255.0 * a * dark) as u8);
+    // Dark from the field's edge out past the screen's corners: a ring of triangles.
+    let mut mask = egui::Mesh::default();
+    let n = 96u32;
+    for i in 0..=n {
+        let a = i as f32 / n as f32 * std::f32::consts::TAU;
+        let dir = Vec2::new(libm::cosf(a), libm::sinf(a));
+        mask.colored_vertex(c + dir * field, black(1.0));
+        mask.colored_vertex(c + dir * outer, black(1.0));
+    }
+    for i in 0..n {
+        let k = 2 * i;
+        mask.add_triangle(k, k + 1, k + 2);
+        mask.add_triangle(k + 1, k + 3, k + 2);
+    }
+    painter.add(egui::Shape::mesh(mask));
+    // A soft edge inside the field, and its rim.
+    let soft = 0.12 * field;
+    for k in 0..12 {
+        let t = k as f32 / 12.0;
+        let r = field - soft * t;
+        painter.circle_stroke(c, r, Stroke::new(soft / 12.0 + 0.5, black((1.0 - t) * (1.0 - t))));
+    }
+    if open > 0.0 {
+        painter.circle_stroke(c, field + 1.0, Stroke::new(1.5_f32, GOLD.gamma_multiply(0.25 * open)));
+    }
 }
 
 /// The toasts at the top, and the hint under the crosshair.

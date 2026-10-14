@@ -30,7 +30,7 @@ On Linux, building needs the ALSA and udev headers (`libasound2-dev` and
 | WASD / Shift | walk / hurry |
 | Space | jump |
 | Mouse | look |
-| Left click | tap a book to take it · hold on a pile to scoop what is inside the ring · click a series run to file · touch what the crosshair names (push a ladder, sit in a chair, put out a candle) |
+| Left click | tap a book to take it · hold on a pile to scoop what is inside the ring · click a series run to file · touch what the crosshair rings (push a ladder, sit in a chair, put out a candle) |
 | Right mouse (hold) | charge a toss, with an arc showing where it lands; release to throw every book you carry of the group you seek, or else of the active book's group |
 | X (hold) | the same for your whole armful (a tap drops it just ahead) |
 | F | seek the kind of the book or shelf you aim at: scoops take only those books, from any depth (Sifting Touch), and Echo marks where they lie; F again stops |
@@ -166,9 +166,9 @@ all back to use.
 
 ## Things to touch
 
-Aim at something and the tip under the crosshair names it and what a click does.
-Library ladders roll along their rails, reading chairs and armchairs can be sat in,
-candles and lamps put out and lit again, and every room has toys of its own: the
+Aim at something you can touch and the crosshair becomes a ring; a click does the
+rest. Library ladders roll along their rails, reading chairs and armchairs can be sat
+in, every candle and lamp within reach put out and lit again, and every room has toys of its own: the
 Observatory's telescope to look through and its orrery's crank, the Map Room's globe to
 spin, the Music Room's harp, harpsichord and chimes to play, a cat by the Hearth
 Library's fire once its room is in order, and more. Some answer a thrown book too

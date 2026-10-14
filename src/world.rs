@@ -331,8 +331,14 @@ impl World {
     /// that stops `what` (sight, say; see `Stops::has`) is in its way: solids that do,
     /// floors, stair stone and closed gates.
     pub fn ray(&self, o: Vec3, d: Vec3, max_t: f32, what: Stops) -> f32 {
+        self.ray_past(o, d, max_t, what, |_, _| false)
+    }
+
+    /// As `ray`, passing through the solids `past` says (by their min and max): the
+    /// guard round a piece, seen through to the piece inside it.
+    pub fn ray_past(&self, o: Vec3, d: Vec3, max_t: f32, what: Stops, past: impl Fn(Vec3, Vec3) -> bool) -> f32 {
         let solids = (self.solids.iter())
-            .filter(|s| s.stops.has(what))
+            .filter(|s| s.stops.has(what) && !past(s.min, s.max))
             .map(|s| (s.min, s.max));
         let gates = self.closed_gates().map(|(_, g)| (g.min, g.max));
         let floors = self.slabs.iter().map(|s| {

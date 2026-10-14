@@ -22,7 +22,7 @@ mod touch;
 use spells::Stream;
 pub use spells::{ECHO_SPEED, SPELLS, spell_times};
 use touch::Touched;
-pub use touch::View;
+pub use touch::{FIELD_SHOWN, View};
 
 use crate::audio::{Audio, Sfx};
 use crate::catalog;
@@ -1127,11 +1127,13 @@ impl Game {
     /// Pose every mover for now (`motion`).
     fn pose_movers(&mut self) {
         let (finished, clock) = (&self.finished, self.clock);
+        let steered = self.steered();
         let now = motion::Now {
             t: clock,
             since: &|f| finished.when(f).map(|t| clock - t),
             touches: &self.touched.of,
             eye: self.player.eye(),
+            steered: &steered,
         };
         motion::pose(&self.lib.movers, &now, &mut self.poses);
     }
@@ -1155,12 +1157,12 @@ impl Game {
         let bob_before = self.player.bob;
         let grounded = self.player.grounded;
         self.update_touches(dt, input, can_play);
-        // Settled in a view, the eye only looks about, and only once it is there.
+        // Settled in a view, the eye only looks about, and only once it is there; an
+        // eyepiece's magnified view turns as slowly as it is magnified.
         let still = Input {
-            look: if self.player.view.is_some_and(|v| v.arrived) {
-                input.look
-            } else {
-                Vec2::ZERO
+            look: match self.player.view {
+                Some(v) if v.arrived => input.look / v.zoom,
+                _ => Vec2::ZERO,
             },
             ..Default::default()
         };
@@ -1517,7 +1519,7 @@ impl Game {
         // ladder's rungs) keep a loose book seen through it from being taken.
         let files = |r: &Run| (self.held.iter()).any(|&b| self.lib.books[b as usize].series == r.series);
         if !matches!(best, Aim::Shelf { run: Some(r), .. } if files(&r))
-            && let Some((i, t)) = self.aimed_touchable(o, d, best_t.min(block + 0.3))
+            && let Some((i, t)) = self.aimed_touchable(o, d, best_t)
             && !(self.lib.touchables[i as usize].see_through && matches!(best, Aim::Loose { .. }))
         {
             best = Aim::Touch(i);
@@ -2820,6 +2822,39 @@ impl Game {
                         &mut dyn_insts
                     };
                     to.push(pose.inst(i));
+                }
+            }
+        }
+
+        // At an eyepiece, its field: the night sky (seen along each ray, so lying at
+        // infinity) on a pane before the eye, put up while the view is dark between
+        // standing and looking (the HUD's vignette), and the new star once found.
+        if let Some(v) = self.player.view
+            && !v.seat
+            && v.eased() > touch::FIELD_SHOWN
+        {
+            let fwd = self.player.forward();
+            let face = Quat::from_rotation_arc(Vec3::Z, fwd);
+            let pane = Inst::new(
+                eye + fwd * 0.08,
+                face,
+                Vec3::new(0.4, 0.4, 0.002),
+                kind::GLASS,
+                [1.0; 4],
+                3,
+            );
+            dyn_insts.push(pane);
+            if v.found.is_some_and(|f| self.finished.when(f).is_some()) {
+                let at = v.eye + v.look.normalize_or(Vec3::Z) * 0.07;
+                let toward = Quat::from_rotation_arc(Vec3::Z, v.look.normalize_or(Vec3::Z));
+                let shine = [1.0, 0.92, 0.75, 4.0 + 1.5 * libm::sinf(self.time * 2.3)];
+                for (size, turn) in [
+                    (Vec3::new(0.0026, 0.00012, 0.0001), 0.0),
+                    (Vec3::new(0.00012, 0.0026, 0.0001), 0.0),
+                    (Vec3::new(0.0004, 0.0004, 0.0001), PI / 4.0),
+                ] {
+                    let q = toward * Quat::from_rotation_z(turn);
+                    dyn_insts.push(Inst::new(at, q, size, kind::EMISSIVE, shine, 0));
                 }
             }
         }

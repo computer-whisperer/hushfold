@@ -556,7 +556,7 @@ fn moonflower(lib: &mut Library, kit: &Kit, bloom: Shape, p: Vec3, h: f32, note:
     let top = p + up * h;
     let head = lib.mover(top, Motion::Still, 0.0, Some(m));
     lib.moving(head, flower.at(top, rot, kind::CRYSTAL, MOONFLOWER));
-    let aimed = Touchable::new("A moonflower", "brush it", top + up * 0.05, Vec3::new(0.2, 0.16, 0.2));
+    let aimed = Touchable::new("A moonflower", top + up * 0.05, Vec3::new(0.2, 0.16, 0.2));
     let t = lib.touchable(aimed.riding(head));
     let nods = Kick::Ring {
         axis,
@@ -826,12 +826,7 @@ fn potting_bench(lib: &mut Library, frame: &RoomFrame, kit: &Kit, rng: &mut StdR
         glass,
         bell.at(cloche, Quat::IDENTITY, kind::CLEAR, [0.8, 0.9, 1.0, 0.08]),
     );
-    let tapped = Touchable::new(
-        "A bell glass",
-        "tap it",
-        cloche + up * 0.135,
-        Vec3::new(0.22, 0.28, 0.22),
-    );
+    let tapped = Touchable::new("A bell glass", cloche + up * 0.135, Vec3::new(0.22, 0.28, 0.22));
     let t = lib.touchable(tapped);
     let shivers = Kick::Ring {
         axis: frame.out(),
@@ -901,7 +896,6 @@ fn herbs(lib: &mut Library, frame: &RoomFrame) {
         let o = RoomFrame::O_NEAR + 1.6 + k as f32 * 3.0;
         let hung = Touchable::new(
             "Herbs hung to dry",
-            "stir them",
             frame.at(mid, o, (low + beam) * 0.5),
             frame.size(a1 - a0, beam - low, 0.3),
         );

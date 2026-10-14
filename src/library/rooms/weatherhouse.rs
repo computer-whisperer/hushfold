@@ -739,7 +739,6 @@ fn cloud_jar(lib: &mut Library, frame: &RoomFrame, a: f32, o: f32) {
     // Tapped, the cloud darkens a moment, its light sinking, and showers in the jar.
     let tap = Touchable::new(
         "A cloud in a jar",
-        "tap the glass",
         base + Vec3::Y * 0.42,
         Vec3::new(2.0 * r + 0.04, h + 0.22, 2.0 * r + 0.04),
     );
@@ -994,12 +993,7 @@ fn instrument_table(lib: &mut Library, frame: &RoomFrame, a: f32, o: f32) {
         None,
     );
     // Spun by hand, it whirls the way the wind turns it and runs down.
-    let t = lib.touchable(Touchable::new(
-        "An anemometer",
-        "spin it",
-        hub,
-        Vec3::new(0.56, 0.16, 0.56),
-    ));
+    let t = lib.touchable(Touchable::new("An anemometer", hub, Vec3::new(0.56, 0.16, 0.56)));
     let whirl = Kick::Spin {
         axis: -Vec3::Y,
         angle: 9.0 * PI,
@@ -1135,7 +1129,6 @@ fn instrument_table(lib: &mut Library, frame: &RoomFrame, a: f32, o: f32) {
     // Its glass tapped, it rings, the flake turns a while and snow falls in the bell.
     let t = lib.touchable(Touchable::new(
         "A snowflake under glass",
-        "tap the glass",
         on(-0.15, 0.55, 0.23),
         Vec3::new(0.22, 0.42, 0.22),
     ));
@@ -1175,15 +1168,8 @@ fn wind_chime(lib: &mut Library, frame: &RoomFrame, a: f32, o: f32, k: f32) {
     let top = frame.at(a, o, h);
     // Struck, by a hand or a thrown book: the whole swings, the clapper knocks about and
     // the tubes jangle one after another, two notes ring out, and it all dies away.
-    let t = lib.touchable(
-        Touchable::new(
-            "Wind chimes",
-            "ring them",
-            frame.at(a, o, disc - 0.42),
-            Vec3::new(0.46, 0.94, 0.46),
-        )
-        .struck(),
-    );
+    let t =
+        lib.touchable(Touchable::new("Wind chimes", frame.at(a, o, disc - 0.42), Vec3::new(0.46, 0.94, 0.46)).struck());
     for (delay, volume) in [(0.0, 0.35), (0.3, 0.25)] {
         let ring = Cue::new(When::Touched(t), Sfx::Bell, frame.at(a, o, disc - 0.3), volume);
         lib.cue(ring.after(delay));

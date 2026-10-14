@@ -85,10 +85,13 @@ pub enum Sfx {
     Hoot,
     /// A cat purring.
     Purr,
+    /// A harpsichord's string; `play_pitched` by its key, from the lowest (`clips::KEYS`
+    /// of them, a semitone apart, its naturals the major scale of the music's key).
+    Harpsichord,
 }
 
 impl Sfx {
-    pub const ALL: [Sfx; 30] = [
+    pub const ALL: [Sfx; 31] = [
         Sfx::Thunk,
         Sfx::Rustle,
         Sfx::Whoosh,
@@ -119,6 +122,7 @@ impl Sfx {
         Sfx::Stoke,
         Sfx::Hoot,
         Sfx::Purr,
+        Sfx::Harpsichord,
     ];
 }
 
