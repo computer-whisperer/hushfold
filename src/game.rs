@@ -62,6 +62,9 @@ const FOLIO_THROW: f32 = 0.71;
 const HAND_VISIBLE: usize = 8;
 /// Moving things further than this (metres) are lost in the fog, and not drawn.
 const MOVERS_SEEN: f32 = 70.0;
+/// How far (metres, by how far its reach falls short of the eye) a library light fades
+/// in from the cut where the lights drawn run out.
+const LIGHT_FADE: f32 = 4.0;
 /// Shelving Aura by level: (radius in metres, books per second).
 const AURA_LEVELS: [(f32, f32); 4] = [(0.0, 0.0), (3.0, 2.0), (4.5, 4.0), (6.0, 8.0)];
 /// Sweeping Hands by level: how wide a held scoop's ring grows, in metres; while
@@ -2497,8 +2500,11 @@ impl Game {
         for (p, r, c, i) in self.familiar_lights() {
             push(&mut list, p, r, c, i);
         }
-        // The library's lights nearest the eye (by how far their reach falls short of
-        // it), as many as are left, tinted by the mood of where the eye is.
+        // The library's lights whose reach meets the view (nothing else of them can be
+        // seen), nearest the eye first (by how far their reach falls short of it), as
+        // many as are left, tinted by the mood of where the eye is. When there are more
+        // than that, the last fade out toward the first left out, so one crossing that
+        // cut as the eye moves comes and goes unseen rather than switching on or off.
         let mood = self.mood();
         let push = |list: &mut Vec<GpuLight>, p: Vec3, r: f32, c: [f32; 3], i: f32| {
             let [tr, tg, tb] = mood.light;
@@ -2511,20 +2517,31 @@ impl Game {
         let room = MAX_LIGHTS - list.len();
         // A light riding a mover is out while the mover is not there, and dimmed as it is.
         let riding = |l: &LightDef| l.rides.and_then(|m| self.poses.get(m as usize));
+        let at = |l: &LightDef| match riding(l) {
+            Some(pose) => (pose.point(l.pos), pose.glow),
+            None => (l.pos, 1.0),
+        };
+        // A completed category's lantern reaches further.
+        let reach = |l: &LightDef| match l.kind {
+            LightKind::Lantern(c) => l.radius + self.lantern_glow[c] * 2.0,
+            _ => l.radius,
+        };
+        let view = gfx::frustum(self.view_proj(aspect));
         let mut near: Vec<(f32, usize)> = (self.lib.lights.iter().enumerate())
             .filter(|(_, l)| riding(l).is_none_or(|p| p.shown() && p.glow > 0.0))
-            .map(|(i, l)| (l.pos.distance(eye) - l.radius, i))
+            .filter(|(_, l)| gfx::ball_visible(&view, at(l).0, reach(l)))
+            .map(|(i, l)| (at(l).0.distance(eye) - reach(l), i))
             .collect();
+        let mut cut = None;
         if near.len() > room {
             near.select_nth_unstable_by(room, |a, b| a.0.total_cmp(&b.0));
+            cut = Some(near[room].0);
             near.truncate(room);
         }
-        for (_, li) in near {
+        for (near, li) in near {
             let l = &self.lib.lights[li];
-            let (pos, glow) = match riding(l) {
-                Some(pose) => (pose.point(l.pos), pose.glow),
-                None => (l.pos, 1.0),
-            };
+            let (pos, glow) = at(l);
+            let glow = glow * cut.map_or(1.0, |cut| sound::smoothstep((cut - near) / LIGHT_FADE));
             match l.kind {
                 LightKind::Static => push(&mut list, pos, l.radius, l.color, l.intensity * glow),
                 LightKind::Flicker => {
@@ -2542,7 +2559,7 @@ impl Game {
                         l.color[1] * (1.0 - k) + cc[1] * k,
                         l.color[2] * (1.0 - k) + cc[2] * k,
                     ];
-                    push(&mut list, pos, l.radius + g * 2.0, col, (l.intensity + g * 1.6) * glow);
+                    push(&mut list, pos, reach(l), col, (l.intensity + g * 1.6) * glow);
                 }
             }
         }
