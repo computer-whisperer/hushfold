@@ -926,7 +926,6 @@ impl Library {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::collections::HashMap;
 
     /// Space the player could see from: cells of `VOX` reached from the spawn point
     /// without touching a static box.
@@ -939,18 +938,18 @@ mod tests {
     const VOX: f32 = 0.2;
 
     impl Air {
-        fn new(boxes: &[(Vec3, Vec3, u32)], seed: Vec3) -> Air {
-            let (min, max) = (boxes.iter()).fold(
-                (Vec3::splat(f32::MAX), Vec3::splat(f32::MIN)),
-                |(a, b), &(mn, mx, _)| (a.min(mn), b.max(mx)),
-            );
+        fn new(boxes: &[(Vec3, Vec3)], seed: Vec3) -> Air {
+            let (min, max) = (boxes.iter())
+                .fold((Vec3::splat(f32::MAX), Vec3::splat(f32::MIN)), |(a, b), &(mn, mx)| {
+                    (a.min(mn), b.max(mx))
+                });
             let min = min - Vec3::splat(VOX);
             let d = ((max - min) / VOX).ceil() + 1.0;
             let dims = [d.x as usize, d.y as usize, d.z as usize];
             let idx = |x: usize, y: usize, z: usize| (z * dims[1] + y) * dims[0] + x;
             let mut solid = vec![false; dims[0] * dims[1] * dims[2]];
             // Every cell a box touches is solid, so thin walls hold.
-            for &(mn, mx, _) in boxes {
+            for &(mn, mx) in boxes {
                 let lo = ((mn - min) / VOX).floor().max(Vec3::ZERO);
                 let hi = ((mx - min) / VOX).ceil() - 1.0;
                 for z in lo.z as usize..=hi.z as usize {
@@ -993,56 +992,161 @@ mod tests {
         }
     }
 
-    /// Faces of opaque static boxes that lie in the same plane, facing the same way,
-    /// overlapping where they can be seen from inside the library. (Meshes are left
-    /// out: their bounds are faces only where they are flat.)
-    fn coplanar(layout: Layout) -> Vec<String> {
-        let lib = Library::generate(layout, 7);
-        let boxes: Vec<(Vec3, Vec3, u32)> = (lib.static_insts.iter())
-            .filter(|i| i.mesh == mesh::BOX)
-            .filter_map(|i| i.axis_box().map(|(a, b)| (a, b, i.kind)))
-            .collect();
-        let air = Air::new(&boxes, lib.spawn.0 + Vec3::Y * 1.0);
-        let mut faces: HashMap<(usize, bool, i64), Vec<usize>> = HashMap::new();
-        for (k, &(mn, mx, _)) in boxes.iter().enumerate() {
+    /// A flat face of an opaque static piece, in the world: its outward normal, its
+    /// plane's offset along that, its corners in turn (a convex polygon), and which
+    /// piece (`static_insts`) it is a face of.
+    struct Face {
+        n: Vec3,
+        d: f32,
+        pts: Vec<Vec3>,
+        of: usize,
+    }
+
+    /// A library mesh's faces in the planes of its bounds (the unit box): the
+    /// triangles lying in one, facing out of it, with that way out.
+    fn bound_faces(m: &Mesh) -> Vec<(Vec3, Vec<Vec3>)> {
+        let mut out = Vec::new();
+        for t in m.idx.as_chunks::<3>().0 {
+            let v = [0, 1, 2].map(|k| m.verts[t[k] as usize]);
+            let n: Vec3 = v.iter().map(|v| Vec3::from(v.normal)).sum();
             for axis in 0..3 {
-                for (pos, v) in [(false, mn[axis]), (true, mx[axis])] {
-                    faces
-                        .entry((axis, pos, (v * 1000.0).round() as i64))
-                        .or_default()
-                        .push(k);
+                for s in [-1.0f32, 1.0] {
+                    let e = Vec3::AXES[axis] * s;
+                    let flat = (v.iter()).all(|v| (v.pos[axis] - 0.5 * s).abs() < 1e-4);
+                    if flat && n.normalize_or_zero().dot(e) > 0.999 {
+                        out.push((e, v.iter().map(|v| Vec3::from(v.pos)).collect()));
+                    }
                 }
             }
         }
+        out
+    }
+
+    /// The flat faces of the opaque static pieces: a box's six, however it is turned,
+    /// and a mesh's that lie in its bounds' planes (the ends of a cylinder, the foot of
+    /// a lathe).
+    fn faces(lib: &Library) -> Vec<Face> {
+        let meshes: Vec<_> = lib.meshes.iter().map(bound_faces).collect();
         let mut out = Vec::new();
-        for (&(axis, pos, plane), ks) in &faces {
-            let (u, v) = ((axis + 1) % 3, (axis + 2) % 3);
-            for (i, &a) in ks.iter().enumerate() {
-                for &b in &ks[i + 1..] {
-                    let (amn, amx, ak) = boxes[a];
-                    let (bmn, bmx, bk) = boxes[b];
-                    let lo = amn.max(bmn);
-                    let hi = amx.min(bmx);
-                    if hi[u] - lo[u] < 0.002 || hi[v] - lo[v] < 0.002 {
-                        continue;
+        for (of, i) in lib.static_insts.iter().enumerate() {
+            let (c, q, s) = (Vec3::from(i.pos), Quat::from_array(i.rot), Vec3::from(i.scale));
+            let mut add = |e: Vec3, pts: &[Vec3]| {
+                let n = (q * e).normalize();
+                let pts: Vec<Vec3> = pts.iter().map(|&p| c + q * (p * s)).collect();
+                out.push(Face {
+                    n,
+                    d: n.dot(pts[0]),
+                    pts,
+                    of,
+                });
+            };
+            if i.mesh == mesh::BOX {
+                for axis in 0..3 {
+                    for sign in [-1.0f32, 1.0] {
+                        let e = Vec3::AXES[axis] * sign;
+                        let (u, v) = (Vec3::AXES[(axis + 1) % 3] * 0.5, Vec3::AXES[(axis + 2) % 3] * 0.5);
+                        let m = e * 0.5;
+                        add(e, &[m - u - v, m + u - v, m + u + v, m - u + v]);
                     }
-                    // Seen if the space just in front of the shared patch can be reached.
-                    let mut p = (lo + hi) * 0.5;
-                    p[axis] = plane as f32 / 1000.0 + if pos { 1.01 * VOX } else { -1.01 * VOX };
-                    let mut q = p;
-                    q[axis] = plane as f32 / 1000.0 + if pos { 0.001 } else { -0.001 };
-                    let covered = (boxes.iter().enumerate())
-                        .any(|(k, &(mn, mx, _))| k != a && k != b && q.cmpgt(mn).all() && q.cmplt(mx).all());
-                    if air.at(p) && !covered {
-                        out.push(format!(
-                            "{layout:?} kinds {ak}/{bk} axis {axis}{} plane {:.3} at {:.2?} size {:.2}x{:.2}",
-                            if pos { "+" } else { "-" },
-                            plane as f32 / 1000.0,
-                            q,
-                            hi[u] - lo[u],
-                            hi[v] - lo[v],
-                        ));
-                    }
+                }
+            } else if i.mesh >= mesh::LIBRARY {
+                for (e, pts) in &meshes[(i.mesh - mesh::LIBRARY) as usize] {
+                    add(*e, pts);
+                }
+            }
+        }
+        out
+    }
+
+    /// Twice the signed area of a polygon.
+    fn area2(p: &[Vec2]) -> f32 {
+        (0..p.len()).map(|k| p[k].perp_dot(p[(k + 1) % p.len()])).sum()
+    }
+
+    /// Where two convex polygons overlap (`subject` clipped to `by`).
+    fn overlap(subject: &[Vec2], by: &[Vec2]) -> Vec<Vec2> {
+        let turn = area2(by).signum();
+        let mut out = subject.to_vec();
+        for k in 0..by.len() {
+            let (a, b) = (by[k], by[(k + 1) % by.len()]);
+            let side = |p: Vec2| (b - a).perp_dot(p - a) * turn;
+            let input = std::mem::take(&mut out);
+            for j in 0..input.len() {
+                let (p, q) = (input[j], input[(j + 1) % input.len()]);
+                let (sp, sq) = (side(p), side(q));
+                if sp >= 0.0 {
+                    out.push(p);
+                }
+                if (sp >= 0.0) != (sq >= 0.0) {
+                    out.push(p + (q - p) * (sp / (sp - sq)));
+                }
+            }
+            if out.is_empty() {
+                break;
+            }
+        }
+        out
+    }
+
+    /// Faces of opaque static pieces that lie in the same plane, facing the same way,
+    /// overlapping where they can be seen from inside the library: each drawn through
+    /// the other, as the depth buffer can't tell them apart.
+    fn coplanar(layout: Layout) -> Vec<String> {
+        let lib = Library::generate(layout, 7);
+        let boxes: Vec<(Vec3, Vec3)> = (lib.static_insts.iter())
+            .filter(|i| i.mesh == mesh::BOX)
+            .filter_map(|i| i.axis_box())
+            .collect();
+        let air = Air::new(&boxes, lib.spawn.0 + Vec3::Y * 1.0);
+        let inside = |i: &Inst, p: Vec3| {
+            let l = Quat::from_array(i.rot).inverse() * (p - Vec3::from(i.pos));
+            i.mesh == mesh::BOX && (l.abs() * 2.0).cmplt(Vec3::from(i.scale)).all()
+        };
+        // Sorted by which way they face, then by their planes' offsets, so faces that
+        // might share a plane are together.
+        let key = |n: Vec3| (n * 1000.0).round().to_array().map(|v| v as i32);
+        let mut faces = faces(&lib);
+        faces.sort_by(|a, b| key(a.n).cmp(&key(b.n)).then(a.d.total_cmp(&b.d)));
+        let mut out = Vec::new();
+        for (i, a) in faces.iter().enumerate() {
+            let (u, v) = a.n.any_orthonormal_pair();
+            let flat = |f: &Face| f.pts.iter().map(|&p| Vec2::new(p.dot(u), p.dot(v))).collect::<Vec<_>>();
+            let bound = |p: &[Vec2]| (p.iter()).fold((Vec2::MAX, Vec2::MIN), |(lo, hi), &q| (lo.min(q), hi.max(q)));
+            let pa = flat(a);
+            let (alo, ahi) = bound(&pa);
+            let near = faces[i + 1..]
+                .iter()
+                .take_while(|b| key(b.n) == key(a.n) && b.d - a.d < 0.0005);
+            for b in near.filter(|b| b.of != a.of && b.n.dot(a.n) > 0.99999) {
+                let pb = flat(b);
+                let (blo, bhi) = bound(&pb);
+                if (alo.max(blo)).cmpge(ahi.min(bhi) - Vec2::splat(0.002)).any() {
+                    continue;
+                }
+                let both = overlap(&pa, &pb);
+                let (lo, hi) = bound(&both);
+                if both.len() < 3 || area2(&both).abs() < 2.0 * 4e-6 || (hi - lo).min_element() < 0.002 {
+                    continue;
+                }
+                // Seen if the space just in front of the shared patch can be reached.
+                let mid = both.iter().sum::<Vec2>() / both.len() as f32;
+                let c = u * mid.x + v * mid.y + a.n * a.d;
+                let q = c + a.n * 0.001;
+                let covered =
+                    (lib.static_insts.iter().enumerate()).any(|(k, i)| k != a.of && k != b.of && inside(i, q));
+                if air.at(c + a.n * 1.01 * VOX) && !covered {
+                    let (ia, ib) = (&lib.static_insts[a.of], &lib.static_insts[b.of]);
+                    out.push(format!(
+                        "{layout:?} kinds {}/{} meshes {}/{} facing {:.2} at {:.2} size {:.3}x{:.3}",
+                        ia.kind,
+                        ib.kind,
+                        ia.mesh,
+                        ib.mesh,
+                        a.n,
+                        c,
+                        hi.x - lo.x,
+                        hi.y - lo.y,
+                    ));
                 }
             }
         }
