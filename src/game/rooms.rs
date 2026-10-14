@@ -268,30 +268,40 @@ impl Game {
 
     // ---------------------------------------------------------------- first steps in
 
-    /// What room `r` asks of play, said the first time you step in this session (while
-    /// it still asks it).
+    /// Whether any of department `d`'s books lie loose in room `r`.
+    fn lying_in(&self, d: usize, r: usize) -> bool {
+        (self.loose.piles())
+            .any(|(_, c, books)| self.lib.room_at(c) == Some(r) && books.iter().any(|&b| self.lib.dept_of_book(b) == d))
+    }
+
+    /// What room `r` asks of play, said the first time you step in this session, while
+    /// it still asks it: while the heaps it speaks of lie there, the ward holds, a clock
+    /// is stopped, or (the draught, the Hearth Library's books upstairs) until the
+    /// room is in order.
     fn room_word(&self, r: usize) -> Option<String> {
         if self.lib.layout != Layout::Great {
             return None;
         }
         let word = match r {
-            dept::MAP_ROOM => {
+            dept::MAP_ROOM if self.lying_in(dept::CHRONICLE_HALL, r) => {
                 "The cartographers and the chroniclers swapped their stacks: most heaps here are the Chronicle Hall's."
             }
-            dept::CHRONICLE_HALL => {
+            dept::CHRONICLE_HALL if self.lying_in(dept::MAP_ROOM, r) => {
                 "The chroniclers and the cartographers swapped their stacks: most heaps here are the Map Room's."
             }
-            dept::VERSE_GALLERY => "The heaps by the door are songs, waiting for the Music Room a floor up.",
+            dept::VERSE_GALLERY if self.lying_in(dept::MUSIC_ROOM, r) => {
+                "The heaps by the door are songs, waiting for the Music Room a floor up."
+            }
             dept::ARCANUM if self.ward_strands() > 0 => {
                 "The Arcanum's ward quiets magic here. It weakens as the room fills: familiars back at a quarter, spells at half, the Aura at three quarters."
             }
             dept::CLOCKWORKS if self.started.iter().any(Option::is_none) => {
                 "Time stopped here. Each clock starts again when the series on its face is filed whole — aim at a clock to read it."
             }
-            dept::WEATHERHOUSE => {
+            dept::WEATHERHOUSE if self.share_shelved(r) < 1.0 => {
                 "A draught blows through the Weatherhouse: what you toss drifts with it. The vane points where it comes from."
             }
-            dept::HEARTH_LIBRARY => {
+            dept::HEARTH_LIBRARY if self.share_shelved(r) < 1.0 => {
                 "Its readers left the Hearth Library's books wherever they were reading, in the rooms upstairs."
             }
             _ => return None,
@@ -359,6 +369,34 @@ mod tests {
         g.take_into_arms(&[folio], &mut audio);
         assert_eq!(g.carried(), FOLIO);
         assert_eq!(g.room_in_arms(), g.capacity() - FOLIO);
+    }
+
+    /// A room's word is said on stepping in while what it speaks of holds, and not once
+    /// it doesn't: the swapped heaps cleared away, the room in order.
+    #[test]
+    fn a_rooms_word_is_said_while_it_holds() {
+        let (mut g, mut audio) = great();
+        g.open_all_gates();
+        let step_into = |g: &mut Game, r: usize| {
+            (g.in_room, g.told_rooms, g.hint) = (None, 0, None);
+            g.player.pos = g.lib.rooms[r].drop;
+            g.step_in();
+            g.hint.take().map(|(word, _)| word)
+        };
+        assert!(step_into(&mut g, dept::MAP_ROOM).is_some());
+        let theirs: Vec<u32> = (g.loose.piles())
+            .filter(|&(_, c, _)| g.lib.room_at(c) == Some(dept::MAP_ROOM))
+            .flat_map(|(_, _, books)| books.iter().copied())
+            .filter(|&b| g.lib.dept_of_book(b) == dept::CHRONICLE_HALL)
+            .collect();
+        assert!(!theirs.is_empty());
+        g.loose.take(&theirs);
+        assert_eq!(step_into(&mut g, dept::MAP_ROOM), None);
+        assert!(step_into(&mut g, dept::WEATHERHOUSE).is_some());
+        let total = g.dept_total[dept::WEATHERHOUSE] as usize;
+        shelve(&mut g, dept::WEATHERHOUSE, total, &mut audio);
+        assert_eq!(g.share_shelved(dept::WEATHERHOUSE), 1.0);
+        assert_eq!(step_into(&mut g, dept::WEATHERHOUSE), None);
     }
 
     #[test]
