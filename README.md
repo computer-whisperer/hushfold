@@ -36,7 +36,7 @@ On Linux, building needs the ALSA and udev headers (`libasound2-dev` and
 | F | seek the kind of the book or shelf you aim at: scoops take only those books, from any depth (Sifting Touch), and Echo marks where they lie; F again stops |
 | R | the level you seek and toss at: category, or with upgrades department or series |
 | 1–5 | cast a spell you have learned (the hotbar shows each one's recharge) |
-| G | post a familiar riding with you at the floor you aim at, or take a posted one back |
+| G | tap: post the familiar riding longest at the floor you aim at; hold: choose a shelver or a courier (move the mouse toward one) and see what it would do there, then let go to post it; at a posted one: take it back |
 | Scroll, Q / E | cycle the active book |
 | Tab | the Grimoire (upgrades) |
 | M | music on/off (remembered) |
@@ -60,7 +60,7 @@ named by their own labels in the prompts):
 | X / Y | seek / the level you seek at (as F / R) |
 | LB / RB | cycle the active book |
 | D-pad ◀ ▶ / ▲ | choose a spell / cast it |
-| D-pad ▼ | post a familiar, or take one back (as G) |
+| D-pad ▼ | post a familiar, or take one back (as G; held, the right stick chooses) |
 | View / Menu | the Grimoire / pause |
 
 In the menus the D-pad or left stick moves from one thing to the next, A presses,
@@ -163,6 +163,13 @@ all back to use.
   in front of their shelves).
 - A familiar with nothing to do for two minutes comes back to your shoulder by
   itself.
+- Your familiars show in the armful's panel, a crane for each shelver and a swift for
+  each courier, filled while riding and outlined once posted. Holding G shows, before
+  you post one, what it would do there: a ring round the spot as far as it gathers, a
+  mote over each book it would take, and the case sides a shelver can reach (traced in
+  its colour) or where a courier would carry them (marked, with how many), with the
+  counts under the crosshair. Aim at a posted familiar for the same, and what it is
+  doing now. The Grimoire gives each familiar's numbers at the Familiar Wings in use.
 
 ## Things to touch
 
@@ -249,10 +256,13 @@ home, and where you are.
   `until there|aimed|near m` (wait for the walk, the eyes, or the walk's end within m
   metres), `click` (a tap), `press` / `release` (hold and release the left button),
   `cycle n`, `charge [all]` / `throw` (hold and release the toss; `all`: the armful toss, X), `seek`, `regroup`,
-  `post`, `cheat lumens n|skills|veils|shelve fraction|goto [department]`,
-  `facepile`, `faceslot`, `facefam i`, `lookat x y z dist`, `fill category fraction`,
+  `post [hold|release]` (G tapped, or held down until released), `cheat lumens
+  n|skills|veils|shelve fraction|goto [department]`, `facepile`, `faceslot`, `facefam
+  i`, `faceperch i` (familiar i's perch), `lookat x y z dist`, `touch word` (the
+  nearest thing to touch whose name holds the word, as a click), `facetouch word`,
+  `things` (those within 20 m, listed), `fill category fraction`,
   `take category n`, `unveil`, `library [hall|great]` (a fresh, unsaved one), `grant lumens`,
-  `buy <Upgrade>`, `screen title|new|load|intro|play|pause|grimoire|cheats|settings [title]`,
+  `buy <Upgrade>`, `screen title|new|load|intro|play|pause|grimoire|cheats|plan|settings [title]`,
   `tab video|audio|controls` (the settings screen's), `set name value` (a setting,
   named as in `settings.json`, for this run), `outputs` (the sound's outputs as
   last listed, and list them again),

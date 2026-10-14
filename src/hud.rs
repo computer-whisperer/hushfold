@@ -12,6 +12,7 @@ use egui::{Align2, Color32, FontFamily, FontId, Pos2, Rect, RichText, Stroke, Ve
 use glam::{Mat4, Vec3, Vec4};
 use std::path::PathBuf;
 
+mod familiars;
 mod menus;
 mod plan;
 
@@ -531,12 +532,7 @@ fn play(ctx: &egui::Context, g: &Game, hud: &Hud, aspect: f32) {
         }
         Aim::Familiar(i) => {
             painter.circle_stroke(c, 7.0, Stroke::new(1.5_f32, GOLD));
-            if let Some((role, _)) = g.familiars().nth(i) {
-                tip = Some((
-                    format!("A {} at its post · {} take it back", role.name(), p.name(Act::Post)),
-                    INK,
-                ));
-            }
+            tip = Some((familiars::tip(g, i, p), INK));
         }
         Aim::Clock(k) => {
             painter.circle_stroke(c, 7.0, Stroke::new(1.5_f32, INK));
@@ -568,6 +564,12 @@ fn play(ctx: &egui::Context, g: &Game, hud: &Hud, aspect: f32) {
             painter.circle_filled(c, 2.0, INK.gamma_multiply(0.7));
         }
     }
+    // G held: the chooser, over the aim's tip.
+    if let Some(posting) = g.posting.filter(|p| p.open) {
+        familiars::chooser(&painter, g, c, posting.choice);
+        tip = None;
+    }
+    familiars::goals(&painter, g, &vp, screen);
     if let Some((t, col)) = tip {
         let galley = painter.layout_no_wrap(t, serif(15.0), col);
         let r = Rect::from_center_size(c + Vec2::new(0.0, 30.0), galley.size() + Vec2::new(14.0, 6.0));
@@ -668,11 +670,8 @@ fn play(ctx: &egui::Context, g: &Game, hud: &Hud, aspect: f32) {
                 if g.groups().len() > 1 {
                     status.push_str(&format!(" ({})", p.name(Act::SortBy)));
                 }
-                let riding = g.familiars().filter(|&(_, posted)| !posted).count();
-                if riding > 0 {
-                    status.push_str(&format!("  ·  {riding} riding ({} posts)", p.name(Act::Post)));
-                }
                 ui.label(RichText::new(status).font(serif(13.0)).color(DIM));
+                familiars::row(ui, g, p);
                 if let Some((group, key)) = g.sought() {
                     let (name, col) = group_label(g, group, key);
                     ui.horizontal(|ui| {
@@ -1067,6 +1066,9 @@ fn grimoire_entry(ui: &mut egui::Ui, g: &Game, u: Upg, p: Prompts, actions: &mut
             };
             ui.label(RichText::new(title).font(serif(17.0)).color(INK));
             ui.label(RichText::new(p.fill(def.blurb)).font(serif(13.0)).color(DIM));
+            if let Some(more) = g.familiar_detail(u) {
+                ui.label(RichText::new(more).font(serif(12.0)).color(DIM).italics());
+            }
             if lvl > 0 {
                 ui.horizontal(|ui| {
                     // The level in use marked in the progress bars' brown, not egui's blue.

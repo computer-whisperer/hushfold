@@ -764,8 +764,22 @@ a fixed height they built a 6.7 m tower). Each department has a room (the Hall's
 a doorway, which Sort Sense I and Wayfinding use.
 
 Familiars (`game/familiar.rs`) are folded-paper birds (a shelver a crane, a courier
-a swift) that ride on the player's shoulder until posted: G at a spot on the floor
-posts the one riding longest, G at a posted one (its bird or perch) takes it back. A shelver files loose books
+a swift) that ride on the player's shoulder until posted: G tapped at a spot on the
+floor posts the one riding longest, G at a posted one (its bird or perch) takes it
+back. G held past a quarter second opens a chooser by the crosshair (`Posting`): a
+crane on the left and a swift on the right, the one riding longest chosen first; the
+view holds still and the look's lean (mouse or right stick) picks a side, and letting
+go posts one of that kind. While choosing, and while aiming at a posted familiar, a
+`Reach` shows what that familiar does where it is posted: a ring round the post as
+far as it gathers, a mote over each book it would take (the nearest 300), the case
+sides a shelver can reach traced in its colour, a courier's goals marked with how
+many go to each, and the counts in words. A reach is found by the very tests the
+work makes (`shelver_files`, `courier_goal`), so it never says other than what the
+familiar does (tested), and found 800 books a frame (`Finding`) so the great heap's
+thousands cost no frame much; it is found again every second, or when the spot moves
+0.3 m, the last shown meanwhile. The armful's panel shows a bird for each familiar,
+filled riding and outlined posted; the Grimoire gives each one's numbers at the
+Familiar Wings in use (`familiar_detail`). A shelver files loose books
 lying within a few metres of its post whose slots are a short walk from it; a
 courier carries books lying near its post to the post of a shelver that can file
 them, or else to their room's drop spot, and leaves books of veiled departments.

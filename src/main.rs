@@ -146,6 +146,7 @@ impl Running {
         self.input.primary_down = false;
         self.input.toss_down = false;
         self.input.armful_down = false;
+        self.input.post_down = false;
     }
 
     /// Esc: from the stacks to the pause screen, and back from any other.
@@ -277,8 +278,10 @@ impl Running {
             self.use_keys();
         } else {
             self.keys.remove(&code);
-            if code == KeyCode::KeyX {
-                self.input.armful_down = false;
+            match code {
+                KeyCode::KeyX => self.input.armful_down = false,
+                KeyCode::KeyG => self.input.post_down = false,
+                _ => {}
             }
             return;
         }
@@ -306,7 +309,11 @@ impl Running {
             }
             KeyCode::KeyF => self.input.seek = true,
             KeyCode::KeyR => self.input.regroup = true,
-            KeyCode::KeyG => self.input.post = true,
+            // Latched, as X is: a tap shorter than a frame still posts.
+            KeyCode::KeyG if self.playing() => {
+                self.input.post_down = true;
+                self.input.post_pressed = true;
+            }
             // Latched so a tap shorter than a frame still tosses.
             KeyCode::KeyX if self.playing() => {
                 self.input.armful_down = true;
@@ -375,6 +382,7 @@ impl Running {
             self.input.forward = 0.0;
             self.input.strafe = 0.0;
             self.input.armful_down = false;
+            self.input.post_down = false;
             self.input.look = glam::Vec2::ZERO;
         }
         self.pads(dt);
@@ -402,7 +410,7 @@ impl Running {
         self.input.seek = false;
         self.input.cycle = 0;
         self.input.regroup = false;
-        self.input.post = false;
+        self.input.post_pressed = false;
         self.input.cast = None;
         self.input.jump = false;
 
@@ -644,11 +652,17 @@ impl Running {
                 Some("throw") => (self.input.toss_down, self.input.armful_down) = (false, false),
                 Some("seek") => self.input.seek = true,
                 Some("regroup") => self.input.regroup = true,
-                Some("post") => self.input.post = true,
+                // post [hold|release]: G tapped, or held down until released.
+                Some("post") => match w.get(1).copied() {
+                    Some("hold") => (self.input.post_down, self.input.post_pressed) = (true, true),
+                    Some("release") => self.input.post_down = false,
+                    _ => self.input.post_pressed = true,
+                },
                 // cast <n>: the spell on key n.
                 Some("cast") => self.input.cast = Some((num(1) as usize).saturating_sub(1)),
                 Some("unveil") => self.game.open_all_gates(),
                 Some("facefam") => self.game.script_face_familiar(num(1) as usize),
+                Some("faceperch") => self.game.script_face_perch(num(1) as usize),
                 Some("fill") => self.game.script_fill_category(num(1) as usize, num(2)),
                 Some("take") => self.game.script_take(num(1) as usize, num(2) as usize),
                 Some("faceslot") => self.game.script_face_active_slot(),

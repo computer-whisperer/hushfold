@@ -14,8 +14,9 @@ mod sound;
 use cases::Cases;
 use celebrate::{Filled, Finished, LONG_AGO};
 pub use cheats::Cheat;
-use familiar::Familiar;
 pub use familiar::Role;
+use familiar::{Familiar, Finding, Post};
+pub use familiar::{Posting, Reach};
 use rooms::Magic;
 mod spells;
 mod touch;
@@ -507,7 +508,7 @@ pub struct Scoop {
     lv: usize,
 }
 
-#[derive(Default)]
+#[derive(Default, Clone)]
 pub struct Input {
     pub forward: f32,
     pub strafe: f32,
@@ -528,8 +529,10 @@ pub struct Input {
     pub cycle: i32,
     /// R: the next sorting group.
     pub regroup: bool,
-    /// G: post a familiar, or take one back.
-    pub post: bool,
+    /// G: post a familiar (a tap, the one riding longest; held, the kind chosen), or
+    /// take one back.
+    pub post_down: bool,
+    pub post_pressed: bool,
     /// 1–5: cast the spell in that hotbar slot.
     pub cast: Option<usize>,
     /// Space: jump.
@@ -722,6 +725,14 @@ pub struct Game {
     /// How much of each gate's veil is still drawn (1 closed, 0 gone).
     gate_fade: Vec<f32>,
     familiars: Vec<Familiar>,
+    /// G held: posting a familiar, and the chooser if it is open.
+    pub posting: Option<Posting>,
+    /// What the familiar being chosen, or the posted one aimed at, does where it is
+    /// posted; and a trial post for the one being chosen, its walks kept while the
+    /// spot holds.
+    pub reach: Option<Reach>,
+    finding: Option<Finding>,
+    trial: Option<Post>,
     particles: Vec<Particle>,
     motes: Vec<(Vec3, f32)>,
     pub toasts: Vec<Toast>,
@@ -891,6 +902,10 @@ impl Game {
             dept_total,
             gate_fade: vec![1.0; lib.world.gates().len()],
             familiars: Vec::new(),
+            posting: None,
+            reach: None,
+            finding: None,
+            trial: None,
             particles: Vec::new(),
             motes,
             toasts: Vec::new(),
@@ -1166,7 +1181,21 @@ impl Game {
             },
             ..Default::default()
         };
-        let landed = self.update_player(dt, if self.player.view.is_some() { &still } else { input });
+        // Choosing a familiar to post, the look picks one and the view holds still.
+        let steady = Input {
+            look: Vec2::ZERO,
+            ..input.clone()
+        };
+        let landed = self.update_player(
+            dt,
+            if self.player.view.is_some() {
+                &still
+            } else if self.posting.is_some_and(|p| p.open) {
+                &steady
+            } else {
+                input
+            },
+        );
         self.settle_view();
         // Walking (not standing or creeping) startles restless books nearby.
         let pace = Vec2::new(self.player.vel.x, self.player.vel.z).length();
@@ -1226,9 +1255,7 @@ impl Game {
             if input.seek {
                 self.press_seek(audio);
             }
-            if input.post {
-                self.post_or_recall(audio);
-            }
+            self.update_posting(dt, input, audio);
             if let Some(slot) = input.cast {
                 self.cast(slot, audio);
             }
@@ -1245,11 +1272,13 @@ impl Game {
             self.update_toss(dt, input, audio);
         } else {
             self.scoop = None;
+            self.posting = None;
             self.toss_charge = 0.0;
             self.toss_was_down = false;
             self.toss_arc.clear();
             self.toss_land = None;
         }
+        self.update_reach();
         if self.manual_pick.is_some_and(|b| !self.held.contains(&b)) {
             self.manual_pick = None;
         }
@@ -2372,6 +2401,29 @@ impl Game {
         }
     }
 
+    /// A ring of short glowing dashes `r` round `at` on level `lv`, turning slowly: on
+    /// the piles' surface, or level with `at` where that falls away. One wider than a
+    /// scoop's has its dashes as much bigger, and turns no faster along it.
+    fn floor_ring(&self, out: &mut Vec<Inst>, at: Vec3, lv: usize, r: f32, col: [f32; 3], glow: f32) {
+        let grow = (r / 1.8).max(1.0);
+        let dash = 0.07 * grow;
+        let n = (std::f32::consts::TAU * r / (dash * 3.0)).clamp(16.0, 160.0) as usize;
+        for k in 0..n {
+            let a = k as f32 / n as f32 * std::f32::consts::TAU + self.time * 0.6 / grow;
+            let xz = Vec2::new(at.x + libm::cosf(a) * r, at.z + libm::sinf(a) * r);
+            let h = self.loose.height_at(lv, xz);
+            let y = if (h - at.y).abs() < 1.0 { h } else { at.y };
+            out.push(Inst::new(
+                Vec3::new(xz.x, y + 0.07, xz.y),
+                Quat::from_rotation_y(-a),
+                Vec3::new(0.012 * grow, 0.012 * grow, dash),
+                kind::EMISSIVE,
+                [col[0], col[1], col[2], glow],
+                0,
+            ));
+        }
+    }
+
     /// Where to stand to watch familiar `i`, a little way off, and where it is.
     pub fn familiar_spot(&self, i: usize) -> Option<(Vec3, Vec3)> {
         let p = self.familiar_at(i)?;
@@ -2392,6 +2444,13 @@ impl Game {
     pub fn script_face_familiar(&mut self, i: usize) {
         if let Some((from, p)) = self.familiar_spot(i) {
             self.look_at(from, p);
+        }
+    }
+
+    /// Look at familiar `i`'s perch, if it is posted, from a little way off.
+    pub fn script_face_perch(&mut self, i: usize) {
+        if let Some(at) = self.familiar_post(i) {
+            self.script_look_at(at + Vec3::Y * 0.75, 1.6);
         }
     }
 
@@ -2678,6 +2737,7 @@ impl Game {
 
         self.draw_rooms(&mut dyn_insts, &mut trans);
         self.draw_familiars(&mut dyn_insts);
+        self.draw_reach(&mut dyn_insts);
 
         // Particles and dust motes.
         for p in &self.particles {
@@ -2757,22 +2817,7 @@ impl Game {
                 Some((group, key)) => signal_color(self.group_color(group, key)),
                 None => [1.0, 0.8, 0.5],
             };
-            let n = (r * 30.0).clamp(16.0, 96.0) as usize;
-            for k in 0..n {
-                let a = k as f32 / n as f32 * std::f32::consts::TAU + self.time * 0.6;
-                let xz = Vec2::new(s.at.x + libm::cosf(a) * r, s.at.z + libm::sinf(a) * r);
-                // On the pile's surface, or level with the aim where that falls away.
-                let h = self.loose.height_at(s.lv, xz);
-                let y = if (h - s.at.y).abs() < 1.0 { h } else { s.at.y };
-                dyn_insts.push(Inst::new(
-                    Vec3::new(xz.x, y + 0.07, xz.y),
-                    Quat::from_rotation_y(-a),
-                    Vec3::new(0.012, 0.012, 0.07),
-                    kind::EMISSIVE,
-                    [col[0], col[1], col[2], 2.2],
-                    0,
-                ));
-            }
+            self.floor_ring(&mut dyn_insts, s.at, s.lv, r, col, 2.2);
         }
 
         let eye = self.player.eye();

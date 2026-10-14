@@ -101,7 +101,7 @@ impl Cases {
         self.ripple[lib.books[b as usize].face as usize] == Ripple::Running
     }
 
-    fn books(&self, f: usize) -> &[u32] {
+    pub(super) fn books(&self, f: usize) -> &[u32] {
         &self.books[self.first[f] as usize..self.first[f + 1] as usize]
     }
 }

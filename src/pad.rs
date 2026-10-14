@@ -427,6 +427,10 @@ impl Running {
                 input.armful_down = down;
                 input.armful_pressed |= down;
             }
+            Button::DPadDown => {
+                input.post_down = down;
+                input.post_pressed |= down;
+            }
             _ if !down => {}
             Button::South => input.jump = true,
             Button::West => input.seek = true,
@@ -437,7 +441,6 @@ impl Running {
             Button::DPadLeft => self.pick_spell(-1),
             Button::DPadRight => self.pick_spell(1),
             Button::DPadUp => input.cast = Some(spell),
-            Button::DPadDown => input.post = true,
             Button::Select => self.grimoire(),
             Button::Start => self.back(),
             _ => {}

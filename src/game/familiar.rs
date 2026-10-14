@@ -48,6 +48,19 @@ const RIDING: f32 = 0.55;
 const LAMP: (f32, f32) = (3.5, 0.8);
 /// How bright the one light those riding share is.
 const RIDERS_GLOW: f32 = 0.25;
+/// Seconds G is held before the chooser opens (a shorter press is a tap).
+const CHOOSE: f32 = 0.25;
+/// How far the look leans (radians it would have turned) to pick the kind on that
+/// side; it leans at most twice that, so turning back picks the other at once.
+const LEAN: f32 = 0.05;
+/// Seconds a reach is kept before it is found again (books come and go).
+const REFRESH: f32 = 1.0;
+/// How far the spot aimed at moves (walking, choosing) before a reach is found anew.
+const MOVED: f32 = 0.3;
+/// Books a frame a reach is found for (`Finding`): about a millisecond's worth.
+const BUDGET: usize = 800;
+/// The most books a reach marks, nearest first.
+const MARKED: usize = 300;
 /// The papers shelvers are folded from, one each: pages of the library's own, in
 /// tints that tell them apart across a room (a page of writing, an old map, a song,
 /// a star chart, a letter on rose paper).
@@ -116,7 +129,7 @@ impl Role {
     }
 
     /// The colour of its paper's glow and its light.
-    pub(super) fn light(self) -> [f32; 3] {
+    pub fn light(self) -> [f32; 3] {
         match self {
             Role::Shelver => [1.0, 0.82, 0.55],
             Role::Courier => [0.55, 0.68, 1.0],
@@ -149,9 +162,57 @@ impl Role {
     }
 }
 
+/// G held down (`Game::posting`). Released within `CHOOSE` it is a tap, posting the
+/// familiar riding longest; held, with one riding, a chooser opens by the crosshair,
+/// the view holds still, and leaning the look left picks a shelver, right a courier,
+/// posted at the floor aimed at on release.
+#[derive(Clone, Copy, Debug)]
+pub struct Posting {
+    /// Seconds held.
+    held: f32,
+    /// Whether the chooser is open, how far the look has leant in it (radians, left
+    /// negative), and the kind it would post.
+    pub open: bool,
+    lean: f32,
+    pub choice: Role,
+}
+
+/// What a familiar of `role` posted at `at` does there (`Game::reach`): the books it
+/// would take, and where it would take them, found by the same tests its work makes,
+/// so what is shown is what it does.
+pub struct Reach {
+    pub role: Role,
+    /// The post, its level, and how far round it the familiar takes books.
+    pub at: Vec3,
+    level: usize,
+    pub radius: f32,
+    /// How many loose books lie in reach, and those it would take, nearest first.
+    pub lying: usize,
+    pub takes: Vec<u32>,
+    /// A shelver's: the case sides it files to (an end or the middle a walk from its
+    /// post within its reach).
+    pub faces: Vec<u32>,
+    /// A courier's: where it would carry them (a shelver's post, a room's drop, the
+    /// Arcanum's door), how many to each, and what to call each.
+    pub goals: Vec<(Vec3, usize, String)>,
+    /// The posted familiar this is (`None`: the one being chosen), and the game time
+    /// it was found.
+    pub of: Option<usize>,
+    when: f32,
+}
+
+/// A reach being found (`Game::finding`), `BUDGET` books a frame, nearest first, so
+/// that thousands in a heap cost no frame much: the reach so far, the books lying in
+/// it, and how many have been looked at.
+pub(in crate::game) struct Finding {
+    reach: Reach,
+    near: Vec<u32>,
+    next: usize,
+}
+
 /// Where a posted familiar works from: a spot on the floor, and walking distances
 /// from it.
-pub(super) struct Post {
+pub(in crate::game) struct Post {
     pub(super) at: Vec3,
     level: usize,
     field: Field,
@@ -425,6 +486,41 @@ fn wrap(a: f32) -> f32 {
 }
 
 impl Game {
+    /// The numbers behind a familiar skill's Grimoire entry: what a shelver or a
+    /// courier does, at the Familiar Wings in use; and each level of the Wings.
+    pub fn familiar_detail(&self, u: Upg) -> Option<String> {
+        let (_, cap, radius, walk) = WINGS[self.level(Upg::Wings) as usize];
+        let at = match self.level(Upg::Wings) {
+            0 => "It takes".to_string(),
+            l => format!("At Familiar Wings {}, it takes", ["I", "II"][l as usize - 1]),
+        };
+        let home = "With nothing to do for two minutes, it comes back to you.";
+        match u {
+            Upg::Shelver => Some(format!(
+                "{at} the loose books lying within {radius:.0} m of its post whose shelves are within a {walk:.0} m walk of it, {cap} at a time, and files them; it leaves folios. {home}"
+            )),
+            Upg::Courier => Some(format!(
+                "{at} the loose books lying within {radius:.0} m of its post, {cap} at a time, to a shelver that can file them, or else to their room; it leaves folios, books of rooms still veiled, and books already where it would take them. {home}"
+            )),
+            Upg::Wings => {
+                let level = |(speed, cap, radius, walk): (f32, usize, f32, f32)| {
+                    format!("{speed} m/s, {cap} books, {radius:.0} m round the post, a {walk:.0} m walk to file")
+                };
+                let names = ["Unlearned", "I", "II"];
+                let lines: Vec<String> = (WINGS.iter().zip(names))
+                    .map(|(&w, n)| format!("{n}: {}", level(w)))
+                    .collect();
+                Some(lines.join("\n"))
+            }
+            _ => None,
+        }
+    }
+
+    /// Where familiar `i` is posted, if it is.
+    pub fn familiar_post(&self, i: usize) -> Option<Vec3> {
+        self.familiars.get(i)?.post.as_ref().map(|p| p.at)
+    }
+
     /// Each familiar's role, and whether it is posted.
     pub fn familiars(&self) -> impl Iterator<Item = (Role, bool)> + '_ {
         self.familiars.iter().map(|f| (f.role, f.post.is_some()))
@@ -475,22 +571,67 @@ impl Game {
         });
     }
 
-    /// G: take back the familiar aimed at, or else post the one riding longest at the
-    /// floor aimed at.
-    pub(super) fn post_or_recall(&mut self, audio: &mut Audio) {
-        if let Aim::Familiar(i) = self.aim {
-            self.recall(i);
-            audio.play_pitched(Sfx::Fold, 0.4, self.familiars[i].voice(i));
+    /// G, pressed and held (`Posting`): pressed at a posted familiar it takes that one
+    /// back at once; else a tap posts the familiar riding longest at the floor aimed
+    /// at, and a hold opens the chooser, which posts the kind chosen on release.
+    pub(super) fn update_posting(&mut self, dt: f32, input: &Input, audio: &mut Audio) {
+        if input.post_pressed && self.posting.is_none() {
+            if let Aim::Familiar(i) = self.aim {
+                self.recall(i);
+                audio.play_pitched(Sfx::Fold, 0.4, self.familiars[i].voice(i));
+                return;
+            }
+            self.posting = Some(Posting {
+                held: 0.0,
+                open: false,
+                lean: 0.0,
+                choice: Role::Shelver,
+            });
+        }
+        let Some(mut p) = self.posting else { return };
+        if !input.post_down {
+            self.posting = None;
+            self.post_riding(p.open.then_some(p.choice), audio);
             return;
         }
-        let riding = (0..self.familiars.len())
-            .filter(|&i| self.familiars[i].post.is_none())
+        p.held += dt;
+        if !p.open
+            && p.held >= CHOOSE
+            && let Some(i) = self.longest_riding(None)
+        {
+            p.open = true;
+            p.choice = self.familiars[i].role;
+            audio.play(Sfx::Tick, 0.2);
+        }
+        if p.open {
+            p.lean = (p.lean + input.look.x).clamp(-2.0 * LEAN, 2.0 * LEAN);
+            let side = match p.lean {
+                l if l <= -LEAN => Some(Role::Shelver),
+                l if l >= LEAN => Some(Role::Courier),
+                _ => None,
+            };
+            if let Some(role) = side.filter(|&r| r != p.choice && self.longest_riding(Some(r)).is_some()) {
+                p.choice = role;
+                audio.play(Sfx::Tick, 0.2);
+            }
+        }
+        self.posting = Some(p);
+    }
+
+    /// The familiar riding longest (of `role`, if given).
+    fn longest_riding(&self, role: Option<Role>) -> Option<usize> {
+        (0..self.familiars.len())
+            .filter(|&i| self.familiars[i].post.is_none() && role.is_none_or(|r| self.familiars[i].role == r))
             .min_by(|&a, &b| {
                 self.familiars[a]
                     .riding_since
                     .total_cmp(&self.familiars[b].riding_since)
-            });
-        let Some(i) = riding else {
+            })
+    }
+
+    /// Post the familiar riding longest (of `role`, if given) at the floor aimed at.
+    fn post_riding(&mut self, role: Option<Role>, audio: &mut Audio) {
+        let Some(i) = self.longest_riding(role) else {
             let msg = if self.familiars.is_empty() {
                 "Familiars are learned in the Grimoire ([grimoire])."
             } else {
@@ -516,8 +657,15 @@ impl Game {
 
     /// Post familiar `i` at `at` (a free spot on a floor).
     pub(super) fn post_familiar(&mut self, i: usize, at: Vec3) {
-        let mut field = self.nav.field();
-        self.nav.fill(&mut field, at);
+        // The chooser's trial post there has its walks already.
+        let field = match self.trial.take() {
+            Some(t) if t.at == at => t.field,
+            _ => {
+                let mut field = self.nav.field();
+                self.nav.fill(&mut field, at);
+                field
+            }
+        };
         let level = self.lib.world.level_at(at);
         let f = &mut self.familiars[i];
         f.post = Some(Post { at, level, field });
@@ -604,6 +752,184 @@ impl Game {
             }
         }
         best
+    }
+
+    /// Keep `reach` to what is being looked at: the familiar being chosen, at the floor
+    /// aimed at, or the posted one aimed at. It is found over a few frames (`Finding`):
+    /// again when what is looked at changes or the spot aimed at moves, and every
+    /// `REFRESH` seconds, what was found last shown meanwhile.
+    pub(super) fn update_reach(&mut self) {
+        let want = match (self.posting, self.aim) {
+            (Some(p), _) if p.open => self.aimed_floor().map(|at| (p.choice, None, at)),
+            (_, Aim::Familiar(i)) => {
+                let f = &self.familiars[i];
+                f.post.as_ref().map(|post| (f.role, Some(i), post.at))
+            }
+            _ => None,
+        };
+        let Some((role, of, at)) = want else {
+            self.reach = None;
+            self.finding = None;
+            return;
+        };
+        let same = |r: &Reach| r.role == role && r.of == of && r.at.distance(at) < MOVED;
+        if self.reach.as_ref().is_some_and(|r| !same(r)) {
+            self.reach = None;
+        }
+        if self.finding.as_ref().is_some_and(|f| !same(&f.reach)) {
+            self.finding = None;
+        }
+        if self.finding.is_none() && self.reach.as_ref().is_none_or(|r| self.time - r.when >= REFRESH) {
+            // Found again where it was, keeping the trial post's walks.
+            let at = self.reach.as_ref().map_or(at, |r| r.at);
+            self.finding = Some(self.begin_finding(role, of, at));
+        }
+        let Some(mut f) = self.finding.take() else { return };
+        let post = match of {
+            Some(i) => self.familiars[i].post.as_ref(),
+            None => self.trial.as_ref(),
+        };
+        let Some(post) = post else { return };
+        if self.find(&mut f, post, BUDGET) {
+            self.reach = Some(f.reach);
+        } else {
+            self.finding = Some(f);
+        }
+    }
+
+    /// Whether a reach is being found (`Finding`), none to show yet.
+    pub fn reach_pending(&self) -> bool {
+        self.finding.is_some() && self.reach.is_none()
+    }
+
+    /// Set out to find what a familiar of `role` does posted at `at` (familiar `of`'s
+    /// post, or a trial post there, whose walks are found again only when the spot
+    /// moves): the loose books lying in its reach, nearest first.
+    fn begin_finding(&mut self, role: Role, of: Option<usize>, at: Vec3) -> Finding {
+        let level = self.lib.world.level_at(at);
+        if of.is_none() && self.trial.as_ref().is_none_or(|t| t.at != at) {
+            let mut field = self.nav.field();
+            self.nav.fill(&mut field, at);
+            self.trial = Some(Post { at, level, field });
+        }
+        let radius = WINGS[self.level(Upg::Wings) as usize].2;
+        let mut near = self.loose.near(level, Vec2::new(at.x, at.z), radius, |_| true);
+        let d = |b: u32| self.loose.pose(b).0.distance_squared(at);
+        near.sort_by(|&a, &b| d(a).total_cmp(&d(b)));
+        let reach = Reach {
+            role,
+            at,
+            level,
+            radius,
+            lying: near.len(),
+            takes: Vec::new(),
+            faces: Vec::new(),
+            goals: Vec::new(),
+            of,
+            when: self.time,
+        };
+        Finding { reach, near, next: 0 }
+    }
+
+    /// Go on finding `f` at `post`, `budget` books more: whether it is found (a
+    /// shelver's case sides last).
+    fn find(&self, f: &mut Finding, post: &Post, budget: usize) -> bool {
+        let end = f.near.len().min(f.next.saturating_add(budget));
+        let r = &mut f.reach;
+        for &b in &f.near[f.next..end] {
+            match r.role {
+                Role::Shelver if self.shelver_files(post, b) => r.takes.push(b),
+                Role::Courier => {
+                    let Some(goal) = self.courier_goal(post, b) else {
+                        continue;
+                    };
+                    r.takes.push(b);
+                    match r.goals.iter_mut().find(|g| g.0 == goal) {
+                        Some(g) => g.1 += 1,
+                        None => r.goals.push((goal, 1, self.goal_name(goal))),
+                    }
+                }
+                Role::Shelver => {}
+            }
+        }
+        f.next = end;
+        if f.next < f.near.len() {
+            return false;
+        }
+        if r.role == Role::Shelver {
+            r.faces = self.faces_in_walk(post, WINGS[self.level(Upg::Wings) as usize].3);
+        }
+        true
+    }
+
+    /// What a familiar of `role` would do posted at `at`, found at once.
+    #[cfg(test)]
+    pub(super) fn reach_at(&mut self, role: Role, at: Vec3) -> Reach {
+        let mut f = self.begin_finding(role, None, at);
+        self.find(&mut f, self.trial.as_ref().expect("a trial post"), usize::MAX);
+        f.reach
+    }
+
+    /// The case sides a shelver at `post` files to: in an open department, past no
+    /// ward, the place before the first, middle or last of its slots within a `walk`
+    /// of the post (as `shelver_files` has it for a book).
+    fn faces_in_walk(&self, post: &Post, walk: f32) -> Vec<u32> {
+        (0..self.lib.faces.len() as u32)
+            .filter(|&f| {
+                let face = &self.lib.faces[f as usize];
+                let books = self.cases.books(f as usize);
+                if books.is_empty()
+                    || !self.dept_open(self.lib.dept_of(face.category))
+                    || self.quieted(Magic::Familiars, face.center)
+                {
+                    return false;
+                }
+                [books[0], books[books.len() / 2], books[books.len() - 1]]
+                    .into_iter()
+                    .any(|b| self.nav.distance(&post.field, post.at, self.approach(b)) <= walk)
+            })
+            .collect()
+    }
+
+    /// What to call a courier's goal: the shelver posted there, the Arcanum's door,
+    /// or the room it is in.
+    fn goal_name(&self, goal: Vec3) -> String {
+        let shelver =
+            (self.familiars.iter()).any(|f| f.role == Role::Shelver && f.post.as_ref().is_some_and(|p| p.at == goal));
+        if shelver {
+            "a shelver".into()
+        } else if goal == self.threshold {
+            "the Arcanum's door".into()
+        } else {
+            match self.lib.room_at(goal) {
+                Some(d) => self.lib.catalog.departments[d].name.clone(),
+                None => "its room".into(),
+            }
+        }
+    }
+
+    /// What posted familiar `i` is doing, in a few words.
+    pub fn familiar_doing(&self, i: usize) -> String {
+        let f = &self.familiars[i];
+        let n = f.carry.len();
+        let books = |n: usize| {
+            if n == 1 {
+                "1 book".to_string()
+            } else {
+                format!("{n} books")
+            }
+        };
+        match f.task {
+            Task::Fetch { .. } => "off to fetch books".into(),
+            Task::Deliver(goal) => format!("carrying {} to {}", books(n), self.goal_name(goal)),
+            Task::File => format!("filing {}", books(n)),
+            Task::Home => "flying back to its post".into(),
+            Task::Idle if f.idle >= 10.0 => {
+                let left = (IDLE_HOME - f.idle).max(0.0) as u32;
+                format!("idle · back to you in {}:{:02}", left / 60, left % 60)
+            }
+            Task::Idle => "at its post".into(),
+        }
     }
 
     /// Books leave a familiar's grasp at `from` and drop as a little loose pile.
@@ -970,6 +1296,45 @@ impl Game {
             lights.push((at / riding, LAMP.0, (colour / riding).into(), RIDERS_GLOW));
         }
         lights
+    }
+
+    /// What `reach` shows in the world, in the familiar's colour: the ring round its
+    /// post it takes books from, a mote over each book it would take, and the case
+    /// sides a shelver files to traced up their sides and along their tops.
+    pub(super) fn draw_reach(&self, out: &mut Vec<Inst>) {
+        let Some(r) = &self.reach else { return };
+        let c = r.role.light();
+        self.floor_ring(out, r.at, r.level, r.radius, c, 1.2);
+        let pulse = 0.75 + 0.25 * libm::sinf(self.time * 3.0);
+        for &b in r.takes.iter().take(MARKED) {
+            out.push(Inst::new(
+                self.loose.pose(b).0 + Vec3::Y * 0.12,
+                Quat::IDENTITY,
+                Vec3::splat(0.022),
+                kind::EMISSIVE,
+                [c[0], c[1], c[2], 1.1 * pulse],
+                0,
+            ));
+        }
+        let (w, h) = (UNIT_W * 0.5 - 0.02, UNIT_H);
+        for &f in &r.faces {
+            let face = &self.lib.faces[f as usize];
+            let front = face.center + face.normal * 0.03;
+            let mut line = |at: Vec3, size: Vec3| {
+                out.push(Inst::new(
+                    at,
+                    face.rot(),
+                    size,
+                    kind::EMISSIVE,
+                    [c[0], c[1], c[2], 0.6],
+                    0,
+                ));
+            };
+            for x in [-w, w] {
+                line(front + face.right * x + Vec3::Y * h * 0.5, Vec3::new(0.012, h, 0.012));
+            }
+            line(front + Vec3::Y * h, Vec3::new(2.0 * w, 0.012, 0.012));
+        }
     }
 
     /// The familiars (folded-paper birds with a soft glow inside, in their role's
@@ -1371,7 +1736,7 @@ pub(super) mod tests {
         g.player.yaw = 0.0;
         g.player.pitch = -0.5;
         let g_key = Input {
-            post: true,
+            post_pressed: true,
             ..Input::default()
         };
         g.update(1.0 / 60.0, &g_key, &mut audio, true);
@@ -1429,6 +1794,151 @@ pub(super) mod tests {
         let at = g.nav.standable_near(Vec3::new(0.0, 0.0, 3.5));
         g.post_familiar(0, at);
         assert_eq!(glows(&g), vec![LAMP.1, RIDERS_GLOW]);
+    }
+
+    /// G held opens the chooser on the kind riding longest, the view holding still;
+    /// leaning the look toward the other kind and letting go posts one of those, and a
+    /// tap still posts the one riding longest.
+    #[test]
+    fn g_held_posts_the_kind_chosen() {
+        let mut g = Game::new(Layout::Hall);
+        let mut audio = Audio::silent();
+        g.spawn_familiar(Role::Shelver);
+        g.spawn_familiar(Role::Courier);
+        g.spawn_familiar(Role::Shelver);
+        g.player.pos = Vec3::new(0.0, 0.0, 6.5);
+        g.player.yaw = 0.0;
+        g.player.pitch = -0.5;
+        let mut frame = |g: &mut Game, input: Input| g.update(1.0 / 60.0, &input, &mut audio, true);
+        let held = |look: f32, pressed: bool| Input {
+            post_down: true,
+            post_pressed: pressed,
+            look: Vec2::new(look, 0.0),
+            ..Input::default()
+        };
+        frame(&mut g, held(0.0, true));
+        for _ in 0..20 {
+            frame(&mut g, held(0.0, false));
+        }
+        let p = g.posting.expect("held");
+        assert!(p.open && p.choice == Role::Shelver, "{p:?}");
+        assert!(g.reach.as_ref().is_some_and(|r| r.role == Role::Shelver));
+        for _ in 0..10 {
+            frame(&mut g, held(0.02, false));
+        }
+        assert_eq!(g.posting.map(|p| p.choice), Some(Role::Courier));
+        assert_eq!(g.player.yaw, 0.0, "the view held still");
+        frame(&mut g, Input::default());
+        let posted: Vec<bool> = g.familiars().map(|(_, posted)| posted).collect();
+        assert_eq!(posted, vec![false, true, false]);
+        assert!(g.posting.is_none());
+        // A tap: the shelver riding longest.
+        frame(
+            &mut g,
+            Input {
+                post_pressed: true,
+                ..Input::default()
+            },
+        );
+        let posted: Vec<bool> = g.familiars().map(|(_, posted)| posted).collect();
+        assert_eq!(posted, vec![true, true, false]);
+    }
+
+    /// What the chooser shows a shelver would file where it is posted is what it files
+    /// there; the case sides it shows hold every slot it files to.
+    #[test]
+    fn a_shelvers_reach_is_what_it_files() {
+        let mut g = Game::new(Layout::Hall);
+        let cat = 0;
+        let face = (0..g.lib.faces.len()).find(|&f| g.lib.faces[f].category == cat && g.lib.faces[f].case_idx == 1);
+        let face = &g.lib.faces[face.unwrap()];
+        let post = g.nav.standable_near(face.center + face.normal * 1.2);
+        let ours: Vec<u32> = (0..g.lib.books.len() as u32)
+            .filter(|&b| g.lib.category_of_book(b) == cat && g.loose.is_resting(b))
+            .take(8)
+            .collect();
+        let far: Vec<u32> = (0..g.lib.books.len() as u32)
+            .filter(|&b| g.lib.dept_of_book(b) == 1 && g.loose.is_resting(b))
+            .take(4)
+            .collect();
+        drop_round(&mut g, &[ours.clone(), far.clone()].concat(), post);
+        clear_round(&mut g, post, &[ours.clone(), far.clone()].concat());
+        run(&mut g, 3.0);
+        let reach = g.reach_at(Role::Shelver, post);
+        let mut takes = reach.takes.clone();
+        takes.sort();
+        let mut want = ours.clone();
+        want.sort();
+        assert_eq!(takes, want);
+        assert_eq!(reach.lying, ours.len() + far.len());
+        for &b in &ours {
+            let f = g.lib.books[b as usize].face;
+            assert!(reach.faces.contains(&f), "book {b}'s side {f} not shown");
+        }
+        g.spawn_familiar(Role::Shelver);
+        g.post_familiar(0, post);
+        run(&mut g, 40.0);
+        let filed: Vec<u32> = (ours.iter().chain(&far).copied())
+            .filter(|&b| g.state[b as usize] == BookState::Shelved)
+            .collect();
+        assert_eq!(filed, ours);
+    }
+
+    /// What the chooser shows a courier would carry is what it carries, to where it
+    /// says: the room's books to a shelver that can file them or the room, and none of
+    /// a veiled room's.
+    #[test]
+    fn a_couriers_reach_is_what_it_carries() {
+        let mut g = Game::new(Layout::Great);
+        let heap = g.nav.standable_near(Vec3::new(0.0, 0.0, 3.2));
+        let n = g.lib.books.len() as u32;
+        let cat = g.lib.catalog.departments[0].categories.start;
+        let face = (0..g.lib.faces.len()).find(|&f| g.lib.faces[f].category == cat && g.lib.faces[f].case_idx == 2);
+        let face = &g.lib.faces[face.unwrap()];
+        let perch = g.nav.standable_near(face.center + face.normal * 1.2);
+        g.spawn_familiar(Role::Shelver);
+        g.post_familiar(0, perch);
+        let to_shelver: Vec<u32> = (0..n).filter(|&b| g.lib.category_of_book(b) == cat).take(4).collect();
+        let shelver = g.familiars[0].post.as_ref().unwrap();
+        let to_room: Vec<u32> = (0..n)
+            .filter(|&b| g.lib.dept_of_book(b) == 0 && !g.shelver_files(shelver, b))
+            .take(3)
+            .collect();
+        let veiled: Vec<u32> = (0..n).filter(|&b| g.lib.dept_of_book(b) == 5).take(2).collect();
+        let all = [to_shelver.clone(), to_room.clone(), veiled.clone()].concat();
+        drop_round(&mut g, &all, heap);
+        clear_round(&mut g, heap, &all);
+        run(&mut g, 3.0);
+        let reach = g.reach_at(Role::Courier, heap);
+        let mut takes = reach.takes.clone();
+        takes.sort();
+        let mut want = [to_shelver.clone(), to_room.clone()].concat();
+        want.sort();
+        assert_eq!(takes, want);
+        let to = |at: Vec3| reach.goals.iter().find(|g| g.0 == at).map(|g| (g.1, g.2.clone()));
+        assert_eq!(to(perch), Some((4, "a shelver".to_string())));
+        assert_eq!(to(g.lib.rooms[0].drop), Some((3, "Observatory".to_string())));
+        g.spawn_familiar(Role::Courier);
+        g.post_familiar(1, heap);
+        run(&mut g, 180.0);
+        assert!(
+            want.iter()
+                .all(|&b| g.loose.pose(b).0.distance(heap) > 4.0 || !g.loose.is_resting(b))
+        );
+        assert!(veiled.iter().all(|&b| g.loose.pose(b).0.distance(heap) < 4.0));
+    }
+
+    /// The Grimoire's familiar entries give the numbers at the Wings in use.
+    #[test]
+    fn the_grimoire_gives_the_numbers() {
+        let mut g = Game::new(Layout::Great);
+        let shelver = g.familiar_detail(Upg::Shelver).unwrap();
+        assert!(shelver.contains("within 4 m") && shelver.contains("10 m walk") && shelver.contains("4 at a time"));
+        g.upg[upg_index(Upg::Wings)] = 2;
+        let courier = g.familiar_detail(Upg::Courier).unwrap();
+        assert!(courier.contains("within 6 m") && courier.contains("10 at a time") && courier.contains("Wings II"));
+        assert_eq!(g.familiar_detail(Upg::Wings).unwrap().lines().count(), 3);
+        println!("{shelver}\n{courier}\n{}", g.familiar_detail(Upg::Wings).unwrap());
     }
 
     /// A familiar with nothing to do round its post comes back to the shoulder after
