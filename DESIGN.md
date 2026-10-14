@@ -799,9 +799,14 @@ lifts on each downstroke. The outer half of each wing lags the inner, so the win
 bends through the beat. Hovering over books it beats fast, nose up; on its perch it
 settles into the tray with its wings half raised, turns half toward the player
 nearby (to one side, so its shape shows) or else looks about, and now and then
-stretches its wings; riding, it is a little over half size with its wings raised.
-A perch is a brass stand on a stepped foot with a tray on top, and a gem of the
-role's colour turning over it.
+stretches its wings; riding, it is a little over half size with its wings raised,
+and it keeps its place beside the shoulder in the body's frame, turning and walking
+with it (eased in the world's frame, a quick turn left the riders behind, swinging
+across the view). Each posted familiar is a lamp of its role's colour; those riding
+share one soft light, however many ride (each its own lamp, half a metre from the
+eye, they washed out a plan or a sign the player walked up to). A perch is a brass
+stand on a stepped foot with a tray on top, and a gem of the role's colour turning
+over it.
 
 "Nearest" means nearest on foot: `nav.rs` keeps a Dijkstra distance field from
 the player over a 0.5 m grid per level (furniture inflated by the player's

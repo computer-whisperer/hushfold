@@ -2435,8 +2435,8 @@ impl Game {
             [1.0, 0.72, 0.45],
             0.6,
         );
-        for f in &self.familiars {
-            push(&mut list, f.pos, 3.5, f.role.light(), 0.8);
+        for (p, r, c, i) in self.familiar_lights() {
+            push(&mut list, p, r, c, i);
         }
         // The library's lights nearest the eye (by how far their reach falls short of
         // it), as many as are left, tinted by the mood of where the eye is.

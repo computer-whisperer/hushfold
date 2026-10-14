@@ -44,6 +44,10 @@ const IDLE_HOME: f32 = 120.0;
 const TRAY: f32 = 1.16;
 /// A riding familiar's size, to a posted one's.
 const RIDING: f32 = 0.55;
+/// A posted familiar's light: how far it reaches, and how bright it is.
+const LAMP: (f32, f32) = (3.5, 0.8);
+/// How bright the one light those riding share is.
+const RIDERS_GLOW: f32 = 0.25;
 /// The papers shelvers are folded from, one each: pages of the library's own, in
 /// tints that tell them apart across a room (a page of writing, an old map, a song,
 /// a star chart, a letter on rose paper).
@@ -181,6 +185,9 @@ pub(super) struct Familiar {
     rest: f32,
     /// Game time it last took to the shoulder; the longest riding is posted first.
     riding_since: f32,
+    /// Riding, where it is from the eye in the body's frame (turned with the body's
+    /// yaw); `None` until it first rides on from where it is.
+    ride: Option<Vec3>,
     /// Seconds it has sat at its post finding nothing to do.
     pub(super) idle: f32,
     pub(super) look: Look,
@@ -460,6 +467,7 @@ impl Game {
             phase: self.rng.gen_range(0.0..10.0f32),
             rest: 0.5,
             riding_since: self.time,
+            ride: None,
             idle: 0.0,
             look: Look::new(role, self.player.yaw),
             #[cfg(test)]
@@ -528,6 +536,7 @@ impl Game {
         f.task = Task::Idle;
         f.path.clear();
         f.riding_since = self.time;
+        f.ride = None;
     }
 
     /// Familiar `i` has had nothing to do for a while: it folds up at its post and
@@ -763,16 +772,23 @@ impl Game {
         }
         let eye = self.player.eye();
         let (right, fwd) = (self.player.right(), self.player.forward());
+        // The body's frame: its yaw, from the eye.
+        let body = Quat::from_rotation_y(-self.player.yaw);
         let mut riders = 0;
         for i in 0..self.familiars.len() {
             self.familiars[i].phase += dt * 9.0;
             if self.familiars[i].post.is_none() {
-                // Riding: bob along beside the shoulder, out of the way of the view.
+                // Riding: bob along beside the shoulder, out of the way of the view. It
+                // eases toward its place in the body's frame, not the world's, so it
+                // turns and walks with the body (eased in the world's, a quick turn
+                // left it behind, swinging across the view).
                 let f = &mut self.familiars[i];
                 let side = if riders % 2 == 0 { 1.0 } else { -1.0 };
-                let slot = eye + right * side * (0.55 + 0.2 * (riders / 2) as f32) - fwd * 0.25 + Vec3::Y * 0.12;
+                let slot = right * side * (0.55 + 0.2 * (riders / 2) as f32) - fwd * 0.25 + Vec3::Y * 0.12;
                 let bob = Vec3::Y * libm::sinf(f.phase * 0.25) * 0.04;
-                f.pos = f.pos.lerp(slot + bob, 1.0 - libm::expf(-dt * 8.0));
+                let ride = f.ride.get_or_insert(body.inverse() * (f.pos - eye));
+                *ride = ride.lerp(body.inverse() * (slot + bob), 1.0 - libm::expf(-dt * 8.0));
+                f.pos = eye + body * *ride;
                 f.vel = Vec3::ZERO;
                 riders += 1;
                 continue;
@@ -934,6 +950,28 @@ impl Game {
         }
     }
 
+    /// The familiars' light (where, how far, its colour, how bright): each at its post a
+    /// lamp of its role's colour; those riding share one soft light, however many ride
+    /// (each its own lamp, half a metre from the eye, they washed out whatever the eye
+    /// came up to, a plan on a wall or a sign).
+    pub(super) fn familiar_lights(&self) -> Vec<(Vec3, f32, [f32; 3], f32)> {
+        let mut lights = Vec::new();
+        let (mut at, mut colour, mut riding) = (Vec3::ZERO, Vec3::ZERO, 0.0);
+        for f in &self.familiars {
+            if f.post.is_some() {
+                lights.push((f.pos, LAMP.0, f.role.light(), LAMP.1));
+            } else {
+                at += f.pos;
+                colour += Vec3::from(f.role.light());
+                riding += 1.0;
+            }
+        }
+        if riding > 0.0 {
+            lights.push((at / riding, LAMP.0, (colour / riding).into(), RIDERS_GLOW));
+        }
+        lights
+    }
+
     /// The familiars (folded-paper birds with a soft glow inside, in their role's
     /// colour) and the perches they are posted at.
     pub(super) fn draw_familiars(&self, out: &mut Vec<Inst>) {
@@ -985,7 +1023,9 @@ impl Game {
         };
         part(Vec3::Y * 0.015, Vec3::new(0.26, 0.03, 0.26), 0.0);
         part(Vec3::Y * 0.045, Vec3::new(0.17, 0.03, 0.17), FRAC_PI_4);
-        part(Vec3::Y * (TRAY + 0.06) * 0.5, Vec3::new(0.026, TRAY - 0.06, 0.026), 0.0);
+        // The stem, up into the tray (to its top, the two tops flickered in turn).
+        let top = TRAY - 0.008;
+        part(Vec3::Y * (top + 0.06) * 0.5, Vec3::new(0.026, top - 0.06, 0.026), 0.0);
         for y in [0.33, TRAY - 0.04] {
             part(Vec3::Y * y, Vec3::new(0.05, 0.035, 0.05), FRAC_PI_4);
         }
@@ -1023,7 +1063,8 @@ pub(super) mod tests {
     /// Run the game headless for `secs`, checking every frame that no posted familiar
     /// is inside a wall, a case or a floor (more than `BRUSH`: momentum may carry a
     /// crane's centre a little past a corner its path clears). Riding ones glide to
-    /// the shoulder in a straight line; G takes one back only in plain sight.
+    /// the shoulder straight, in the body's frame; G takes one back only in plain
+    /// sight.
     fn run(g: &mut Game, secs: f32) {
         let mut audio = Audio::silent();
         let walls: Vec<(Vec3, Vec3)> = (g.lib.world.solids().iter())
@@ -1344,6 +1385,50 @@ pub(super) mod tests {
         assert_eq!(g.aim, Aim::Familiar(0));
         g.update(1.0 / 60.0, &g_key, &mut audio, true);
         assert!(g.familiars[0].post.is_none());
+    }
+
+    /// Riding familiars turn with you: none comes before the eye through sudden turns
+    /// (regression: eased toward the shoulder in the world's frame, a quick turn left
+    /// them behind, swinging across the view).
+    #[test]
+    fn riders_turn_with_you() {
+        let mut g = Game::new(Layout::Hall);
+        let mut audio = Audio::silent();
+        for role in [
+            Role::Shelver,
+            Role::Courier,
+            Role::Shelver,
+            Role::Courier,
+            Role::Shelver,
+        ] {
+            g.spawn_familiar(role);
+        }
+        run(&mut g, 2.0);
+        for turn in [1.7, -2.6, 3.1, -1.2] {
+            g.player.yaw += turn;
+            for frame in 0..20 {
+                g.update(1.0 / 60.0, &Input::default(), &mut audio, false);
+                let (eye, ahead) = (g.player.eye(), g.player.forward());
+                for (i, f) in g.familiars.iter().enumerate() {
+                    let off = (f.pos - eye).normalize().dot(ahead);
+                    assert!(off < 0.0, "turned {turn}, frame {frame}: rider {i} {off} ahead");
+                }
+            }
+        }
+    }
+
+    /// Those riding share one soft light, however many ride; each posted one is a lamp.
+    #[test]
+    fn riders_share_one_light() {
+        let mut g = Game::new(Layout::Hall);
+        for role in [Role::Shelver, Role::Courier, Role::Shelver, Role::Courier] {
+            g.spawn_familiar(role);
+        }
+        let glows = |g: &Game| -> Vec<f32> { g.familiar_lights().iter().map(|l| l.3).collect() };
+        assert_eq!(glows(&g), vec![RIDERS_GLOW]);
+        let at = g.nav.standable_near(Vec3::new(0.0, 0.0, 3.5));
+        g.post_familiar(0, at);
+        assert_eq!(glows(&g), vec![LAMP.1, RIDERS_GLOW]);
     }
 
     /// A familiar with nothing to do round its post comes back to the shoulder after
