@@ -49,9 +49,61 @@ mod with {
         /// always say when they are in (no `UserStatsReceived` when it had them
         /// already), so this is asked of it until they are.
         stats: bool,
-        /// Which of the achievements Steam has been told of in this run.
-        told: Vec<bool>,
+        unlocks: Unlocks,
         since_sync: f32,
+    }
+
+    /// How the achievements stand with Steam in this run.
+    #[derive(Default)]
+    struct Unlocks {
+        /// Unlocked and stored: not tried again.
+        told: Vec<bool>,
+        /// Tried and failed (said once; tried again at each sync).
+        warned: Vec<bool>,
+    }
+
+    impl Unlocks {
+        fn new() -> Unlocks {
+            let none = vec![false; ACHIEVEMENTS.len()];
+            Unlocks {
+                told: none.clone(),
+                warned: none,
+            }
+        }
+
+        /// Unlock the achievements `game` has earned that aren't yet stored (one Steam
+        /// has already is unlocked again, which changes nothing).
+        fn sync(&mut self, client: &Client, game: &Game) {
+            let stats = client.user_stats();
+            let mut set = Vec::new();
+            for (i, &(name, earned)) in ACHIEVEMENTS.iter().enumerate() {
+                if self.told[i] || !earned(game) {
+                    continue;
+                }
+                match stats.achievement(name).set() {
+                    Ok(()) => set.push(i),
+                    Err(()) => self.warn(i, "couldn't unlock it (no such name, or no stats)"),
+                }
+            }
+            if set.is_empty() {
+                return;
+            }
+            // Sends them, and has the overlay say so; until it has, they are set again.
+            let stored = stats.store_stats().is_ok();
+            for i in set {
+                if stored {
+                    self.told[i] = true;
+                } else {
+                    self.warn(i, "couldn't store it");
+                }
+            }
+        }
+
+        fn warn(&mut self, i: usize, what: &str) {
+            if !std::mem::replace(&mut self.warned[i], true) {
+                eprintln!("hushfold: Steam: {}: {what}; trying again", ACHIEVEMENTS[i].0);
+            }
+        }
     }
 
     /// Whether to start Steam: never with `HUSHFOLD_STEAM=0`, and in scripted runs only
@@ -81,7 +133,7 @@ mod with {
                     );
                     Steam {
                         client: Some(client),
-                        told: vec![false; ACHIEVEMENTS.len()],
+                        unlocks: Unlocks::new(),
                         ..Steam::default()
                     }
                 }
@@ -117,7 +169,7 @@ mod with {
                 self.stats = true;
                 eprintln!("hushfold: Steam: stats in, {n} achievements");
             }
-            sync(client, &mut self.told, game);
+            self.unlocks.sync(client, game);
             events
         }
 
@@ -126,26 +178,6 @@ mod with {
             if let Some(client) = &self.client {
                 client.friends().activate_game_overlay("Friends");
             }
-        }
-    }
-
-    /// Unlock the achievements `game` has earned that Steam hasn't been told of in this
-    /// run (one it has already is unlocked again, which changes nothing).
-    fn sync(client: &Client, told: &mut [bool], game: &Game) {
-        let stats = client.user_stats();
-        let mut set = false;
-        for (&(name, earned), told) in ACHIEVEMENTS.iter().zip(told) {
-            if !*told && earned(game) {
-                *told = true;
-                match stats.achievement(name).set() {
-                    Ok(()) => set = true,
-                    Err(()) => eprintln!("hushfold: Steam: no achievement named {name}"),
-                }
-            }
-        }
-        // Sends them, and has the overlay say so.
-        if set && stats.store_stats().is_err() {
-            eprintln!("hushfold: Steam: achievements not stored");
         }
     }
 }

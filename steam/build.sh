@@ -16,6 +16,8 @@
 #
 # CONTAINER names the engine (default: podman if there is one, else docker).
 set -euo pipefail
+# A failure inside $(...) (an image that won't build) stops the script too.
+shopt -s inherit_errexit
 
 # One Rust for both platforms, and the sniper SDK built against (one of Valve's tags).
 RUST_VERSION=1.100.0
@@ -66,13 +68,19 @@ image() {
     echo "$tag"
 }
 
-# run <image> <command...>: in the repository, its files written as the user's (rootless
-# podman's root is the user; docker's root is root).
+# Rootless engines (podman's usual way) map the container's root to the user; a rootful
+# docker's root is root, so the build runs as the user instead.
+USER_ARGS=()
+if [ "$(basename "$ENGINE")" = docker ] &&
+    ! "$ENGINE" info --format '{{.SecurityOptions}}' 2> /dev/null | grep -q rootless; then
+    USER_ARGS=(--user "$(id -u):$(id -g)")
+fi
+
+# run <image> <command...>: in the repository, its files written as the user's.
 run() {
-    local img=$1 user=()
+    local img=$1
     shift
-    [ "$(basename "$ENGINE")" = docker ] && user=(--user "$(id -u):$(id -g)")
-    "$ENGINE" run --rm "${user[@]}" -v "$ROOT:/src:z" -w /src \
+    "$ENGINE" run --rm "${USER_ARGS[@]}" -v "$ROOT:/src:z" -w /src \
         -e CARGO_HOME="/src/$WORK/cargo-home" -e CARGO_TERM_COLOR="${CARGO_TERM_COLOR:-auto}" \
         "$img" "$@"
 }
@@ -97,14 +105,14 @@ extras() {
 }
 
 build_linux() {
-    local img dir=$OUT/content/linux
+    local img api dir=$OUT/content/linux
     img=$(image linux)
     echo "== Linux: Steam Linux Runtime 3.0 SDK $SNIPER_VERSION, Rust $RUST_VERSION"
     run "$img" cargo build --release --locked --features steam --target-dir "$WORK/linux"
+    api=$(steam_api linux64/libsteam_api.so)
     rm -rf "$dir"
     mkdir -p "$dir"
-    cp "$WORK/linux/release/hushfold" "$dir/"
-    cp "$(steam_api linux64/libsteam_api.so)" "$dir/"
+    cp "$WORK/linux/release/hushfold" "$api" "$dir/"
     extras "$dir"
     # What it asks of the runtime: no glibc past sniper's 2.31, and the library beside it.
     run "$img" sh -c "objdump -T $dir/hushfold | grep -o 'GLIBC_[0-9.]*' | sort -uV | tail -1;
@@ -113,22 +121,21 @@ build_linux() {
 }
 
 build_windows() {
-    local img dir=$OUT/content/windows
+    local img api dir=$OUT/content/windows
     img=$(image windows)
     echo "== Windows: MinGW-w64, Rust $RUST_VERSION"
     run "$img" cargo build --release --locked --features steam --target x86_64-pc-windows-gnu \
         --target-dir "$WORK/windows"
+    api=$(steam_api win64/steam_api64.dll)
     rm -rf "$dir"
     mkdir -p "$dir"
-    cp "$WORK/windows/x86_64-pc-windows-gnu/release/hushfold.exe" "$dir/"
-    cp "$(steam_api win64/steam_api64.dll)" "$dir/"
+    cp "$WORK/windows/x86_64-pc-windows-gnu/release/hushfold.exe" "$api" "$dir/"
     extras "$dir"
     run "$img" sh -c "x86_64-w64-mingw32-objdump -p $dir/hushfold.exe | sed -n 's/^\s*DLL Name: //p'" |
         tr '\n' ' ' | sed 's/^/   needs: /; s/$/\n/'
 }
 
-# The SteamPipe scripts, for the platforms built this time (a depot left out keeps the
-# build it had).
+# The SteamPipe scripts, for the platforms built this time.
 scripts() {
     local s=$OUT/scripts version rev
     version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
@@ -150,6 +157,8 @@ scripts() {
     done
 }
 
+# No scripts from an earlier run stay to upload what a failed one left half laid out.
+rm -rf "$OUT/scripts"
 for p in "${PLATFORMS[@]}"; do
     "build_$p"
 done
