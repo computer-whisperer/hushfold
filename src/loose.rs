@@ -1135,8 +1135,7 @@ impl Loose {
             hi = hi.max(mx);
             let g = &self.grids[lv];
             for k in g.buckets_in(mn, mx) {
-                for i in 0..g.buckets[k].len() {
-                    let y = g.buckets[k][i];
+                for &y in &g.buckets[k] {
                     if self.mark[y as usize] != stamp && self.above(y, x) {
                         self.mark[y as usize] = stamp;
                         set.push(y);
