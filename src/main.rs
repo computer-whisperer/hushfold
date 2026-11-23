@@ -17,6 +17,7 @@ mod record;
 mod saves;
 mod scene;
 mod settings;
+mod steam;
 mod text;
 mod world;
 
@@ -79,6 +80,7 @@ struct Running {
     cursor_at: Option<(f64, f64)>,
     /// A clip being recorded (scripted runs' `record`).
     recording: Option<record::Recording>,
+    steam: steam::Steam,
 }
 
 struct Opening {
@@ -124,6 +126,8 @@ impl Glide {
 #[derive(Default)]
 struct App {
     run: Option<Running>,
+    /// Started before the event loop; the game takes it when it starts.
+    steam: steam::Steam,
 }
 
 impl Running {
@@ -147,6 +151,17 @@ impl Running {
         self.input.toss_down = false;
         self.input.armful_down = false;
         self.input.post_down = false;
+    }
+
+    /// The player turned to something else (another window, Steam's overlay): play
+    /// pauses, and what was held is let go of (its release would never come).
+    fn away(&mut self) {
+        self.input.toss_down = false;
+        if self.hud.screen == Screen::Play {
+            self.save_game();
+            self.show(Screen::Pause);
+        }
+        self.keys.clear();
     }
 
     /// Esc: from the stacks to the pause screen, and back from any other.
@@ -391,6 +406,9 @@ impl Running {
         self.game.update(dt, &self.input, &mut self.audio, playing);
         if std::mem::take(&mut self.game.plan_open) {
             self.show(Screen::Plan);
+        }
+        if self.steam.frame(dt, &self.game).overlay_opened {
+            self.away();
         }
         self.game.update_sound(&mut self.audio);
         // A scripted run's sound is made in step with its frames (and kept with a clip).
@@ -707,6 +725,8 @@ impl Running {
                 }
                 // pad press|release <button> | stick left|right <x> <y> | kind <maker>
                 Some("pad") => self.script_pad(&w[1..]),
+                // steam overlay: bring up Steam's overlay (with HUSHFOLD_STEAM=1).
+                Some("steam") if w.get(1) == Some(&"overlay") => self.steam.open_overlay(),
                 Some("grant") => self.game.lumens += num(1) as u64,
                 Some("buy") => {
                     if let Some(u) = skill_named(w.get(1).copied().unwrap_or("")) {
@@ -1039,6 +1059,7 @@ impl ApplicationHandler for App {
             cursor_shown: true,
             cursor_at: None,
             recording: None,
+            steam: std::mem::take(&mut self.steam),
         };
         run.apply_settings();
         if !scripted {
@@ -1078,13 +1099,7 @@ impl ApplicationHandler for App {
             WindowEvent::Focused(true) => r.focused = true,
             WindowEvent::Focused(false) => {
                 r.focused = false;
-                // A release that happens in another window never arrives.
-                r.input.toss_down = false;
-                if r.hud.screen == Screen::Play {
-                    r.save_game();
-                    r.show(Screen::Pause);
-                }
-                r.keys.clear();
+                r.away();
             }
             WindowEvent::CursorMoved { position, .. } => {
                 // Taken up, not nudged: a pad player's mouse may yet be bumped.
@@ -1181,9 +1196,11 @@ impl ApplicationHandler for App {
 }
 
 fn main() {
+    // First, before any thread is started (see `Steam::init`).
+    let steam = steam::Steam::init(std::env::var_os("HUSHFOLD_SCRIPT").is_some());
     let event_loop = EventLoop::new().expect("event loop");
     event_loop.set_control_flow(ControlFlow::Poll);
-    let mut app = App::default();
+    let mut app = App { run: None, steam };
     event_loop.run_app(&mut app).expect("run");
 }
 
