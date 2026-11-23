@@ -269,11 +269,36 @@ home, and where you are.
   `act continue|new hall|new great|open n|delete n|title` (as the menus do; `n`: the
   nth save listed), `pad press|release a|b|x|y|lb|rb|lt|rt|ls|rs|view|menu|up|down|left|right`,
   `pad stick left|right x y`, `pad kind xbox|playstation|nintendo` (a gamepad, as a
-  player's would play), `stats on|off`, `hud off|on` (nothing drawn over the stacks),
+  player's would play), `steam overlay` (Steam's overlay, in a Steam build run with
+  `HUSHFOLD_STEAM=1`), `stats on|off`, `hud off|on` (nothing drawn over the stacks),
   `shot name`, `record name` … `stop` (a clip from that frame: `name.mkv`, through
   ffmpeg, and its sound, `name.wav`), `print` (includes where a charging
   toss would land), `printactive`, `quit`. `fill` and `take` pull books from
   anywhere in the piles, which then settle.
+
+## Steam
+
+Steam's builds are made with `--features steam` (steamworks-rs); other builds don't
+link Steam at all.
+
+- The Steamworks ids are set in one place, `steam/ids.env`: the app id the game is
+  built with (480, Valve's test app, until Hushfold has its own) and the depots'.
+- The game starts Steam before its window (`src/steam.rs`). With Steam not running, or
+  with `HUSHFOLD_STEAM=0`, it plays as it always has. Scripted runs start it only with
+  `HUSHFOLD_STEAM=1`, as their cheats would unlock achievements on the account.
+- Steam's overlay pauses play. Achievements are unlocked from what a game has done,
+  checked every two seconds (`ACHIEVEMENTS` in `src/steam.rs`, empty until the list
+  is settled), so a save played without Steam unlocks what it earned the next time it
+  is played with it.
+- Saves for Steam Cloud: `saves/*.json` in the data directory (`%APPDATA%\hushfold`
+  on Windows, `$XDG_DATA_HOME/hushfold` on Linux), and `settings.json` beside it.
+- `steam/build.sh [-p] [linux] [windows]` makes both release builds in containers
+  (podman or docker) and lays them out for SteamPipe in `target/steampipe`: Linux
+  built in Valve's SDK for the Steam Linux Runtime 3.0 (sniper), the runtime Steam
+  runs it in, on the Steam Deck too; Windows with MinGW-w64; each with the Steamworks
+  library beside the game; and the app's and depots' build scripts, from
+  `steam/*.vdf.in`. It uploads nothing: it ends with the `steamcmd` command that
+  would (`-p` makes that a preview, which uploads nothing either).
 
 ## Store art
 

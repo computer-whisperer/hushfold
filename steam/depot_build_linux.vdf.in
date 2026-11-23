@@ -1,0 +1,13 @@
+// The Linux depot: the build made in the Steam Linux Runtime 3.0 (sniper) SDK, and
+// libsteam_api.so beside it (the binary looks for it there).
+"DepotBuild"
+{
+	"DepotID" "@DEPOT_LINUX@"
+	"FileMapping"
+	{
+		// Relative to the app build's ContentRoot.
+		"LocalPath" "linux/*"
+		"DepotPath" "."
+		"Recursive" "1"
+	}
+}

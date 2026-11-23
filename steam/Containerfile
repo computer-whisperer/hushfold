@@ -1,0 +1,25 @@
+# The images steam/build.sh builds Hushfold in: `--target linux` and `--target windows`.
+# Both carry the same Rust, from the official image; the versions are build.sh's.
+ARG RUST_VERSION
+ARG SNIPER_VERSION
+
+FROM docker.io/library/rust:${RUST_VERSION}-trixie AS rust
+
+# Linux: Valve's SDK for the Steam Linux Runtime 3.0 ("sniper"), the runtime Steam runs
+# the game in, on the Steam Deck as on the desktop. Built against its libraries (glibc
+# 2.31, ALSA, udev), the game finds them all there.
+FROM registry.gitlab.steamos.cloud/steamrt/sniper/sdk:${SNIPER_VERSION} AS linux
+ARG RUST_VERSION
+COPY --from=rust /usr/local/rustup /usr/local/rustup
+ENV RUSTUP_HOME=/usr/local/rustup \
+    PATH=/usr/local/rustup/toolchains/${RUST_VERSION}-x86_64-unknown-linux-gnu/bin:$PATH
+
+# Windows: MinGW-w64 (x86_64-pc-windows-gnu). Its own C runtime is linked in; the game
+# needs only Windows' own DLLs and steam_api64.dll.
+FROM rust AS windows
+ARG RUST_VERSION
+RUN apt-get update \
+    && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends gcc-mingw-w64-x86-64 \
+    && rm -rf /var/lib/apt/lists/* \
+    && rustup target add x86_64-pc-windows-gnu
+ENV PATH=/usr/local/rustup/toolchains/${RUST_VERSION}-x86_64-unknown-linux-gnu/bin:$PATH

@@ -1,0 +1,12 @@
+// The Windows depot: hushfold.exe and steam_api64.dll beside it.
+"DepotBuild"
+{
+	"DepotID" "@DEPOT_WINDOWS@"
+	"FileMapping"
+	{
+		// Relative to the app build's ContentRoot.
+		"LocalPath" "windows/*"
+		"DepotPath" "."
+		"Recursive" "1"
+	}
+}

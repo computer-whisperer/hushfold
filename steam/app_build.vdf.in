@@ -1,0 +1,25 @@
+// The SteamPipe app build: steam/build.sh fills it in (ids from steam/ids.env) as
+// target/steampipe/scripts/app_build_@APP_ID@.vdf; steamcmd's run_app_build uploads it.
+"AppBuild"
+{
+	"AppID" "@APP_ID@"
+	"Desc" "@DESC@"
+
+	// Relative to this file.
+	"ContentRoot" "../content/"
+	"BuildOutput" "../output/"
+
+	// 1: check the content and write the logs without uploading anything.
+	"Preview" "@PREVIEW@"
+
+	// Empty: the build is uploaded but live on no branch until it is set live on the
+	// app's SteamPipe > Builds page. A beta branch's name here sets it live there on
+	// upload; the default branch can't be set live from a script.
+	"SetLive" ""
+
+	"Depots"
+	{
+		"@DEPOT_LINUX@" "depot_build_linux.vdf"
+		"@DEPOT_WINDOWS@" "depot_build_windows.vdf"
+	}
+}

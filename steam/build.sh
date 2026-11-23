@@ -1,0 +1,166 @@
+#!/bin/bash
+# Build Hushfold for Steam and lay it out for SteamPipe, in target/steampipe:
+#   content/linux/    the Linux build, made in Valve's SDK for the Steam Linux Runtime 3.0
+#                     (sniper), so it runs in the runtime Steam gives it, on the Deck too
+#   content/windows/  the Windows build (MinGW-w64)
+#   scripts/          app_build_<app>.vdf and the depots' scripts, from steam/*.vdf.in
+#                     with the ids in steam/ids.env
+#   output/           steamcmd's logs and cache, when it runs
+# Each is built with `--features steam` in a container (podman, or docker), and carries
+# the Steamworks library beside the game, and the licences of its code and fonts.
+# Nothing is uploaded: the script ends with the steamcmd command that would.
+#
+#   steam/build.sh [-p] [linux] [windows]      (both platforms when none is named)
+#
+#   -p  a preview build: steamcmd checks the content and writes logs, uploads nothing
+#
+# CONTAINER names the engine (default: podman if there is one, else docker).
+set -euo pipefail
+
+# One Rust for both platforms, and the sniper SDK built against (one of Valve's tags).
+RUST_VERSION=1.100.0
+SNIPER_VERSION=3.0.20261021.266025
+
+usage() {
+    sed -n '2,17p' "$0" | sed 's/^# \{0,1\}//'
+    exit 2
+}
+PREVIEW=0
+while getopts "p" o; do
+    case $o in
+        p) PREVIEW=1 ;;
+        *) usage ;;
+    esac
+done
+shift $((OPTIND - 1))
+PLATFORMS=("$@")
+[ ${#PLATFORMS[@]} -gt 0 ] || PLATFORMS=(linux windows)
+for p in "${PLATFORMS[@]}"; do
+    case $p in
+        linux | windows) ;;
+        *) usage ;;
+    esac
+done
+
+ROOT=$(cd "$(dirname "$0")/.." && pwd)
+cd "$ROOT"
+OUT=target/steampipe
+# The containers' target directories and cargo home (its downloads kept between runs).
+WORK=target/steam
+
+# The ids, read as build.rs reads them.
+ids_get() { sed -n "s/^$1=//p" steam/ids.env | tr -d '[:space:]'; }
+APP_ID=$(ids_get APP_ID)
+DEPOT_LINUX=$(ids_get DEPOT_LINUX)
+DEPOT_WINDOWS=$(ids_get DEPOT_WINDOWS)
+
+ENGINE=${CONTAINER:-$(command -v podman > /dev/null && echo podman || echo docker)}
+
+# image <linux|windows>: the image to build in (made the first time, then reused).
+image() {
+    local tag="hushfold-steam-$1:rust-$RUST_VERSION"
+    [ "$1" = linux ] && tag+="-sniper-$SNIPER_VERSION"
+    "$ENGINE" build -q --target "$1" -t "$tag" -f steam/Containerfile \
+        --build-arg RUST_VERSION="$RUST_VERSION" --build-arg SNIPER_VERSION="$SNIPER_VERSION" \
+        steam > /dev/null
+    echo "$tag"
+}
+
+# run <image> <command...>: in the repository, its files written as the user's (rootless
+# podman's root is the user; docker's root is root).
+run() {
+    local img=$1 user=()
+    shift
+    [ "$(basename "$ENGINE")" = docker ] && user=(--user "$(id -u):$(id -g)")
+    "$ENGINE" run --rm "${user[@]}" -v "$ROOT:/src:z" -w /src \
+        -e CARGO_HOME="/src/$WORK/cargo-home" -e CARGO_TERM_COLOR="${CARGO_TERM_COLOR:-auto}" \
+        "$img" "$@"
+}
+
+# steam_api <file>: the Steamworks library the game links to, from the steamworks-sys
+# that Cargo.lock names (`linux64/libsteam_api.so`, `win64/steam_api64.dll`).
+steam_api() {
+    local v
+    v=$(awk '$0 == "name = \"steamworks-sys\"" { getline; gsub(/"/, "", $3); print $3 }' Cargo.lock)
+    local f=("$WORK"/cargo-home/registry/src/*/"steamworks-sys-$v/lib/steam/redistributable_bin/$1")
+    [ -f "${f[0]}" ] || { echo "build.sh: no $1 for steamworks-sys $v" >&2; exit 1; }
+    echo "${f[0]}"
+}
+
+# extras <dir>: the licences, as the GitHub releases carry them.
+extras() {
+    cp LICENSE-MIT LICENSE-APACHE "$1/"
+    for family in assets/fonts/*/; do
+        mkdir -p "$1/fonts/$(basename "$family")"
+        cp "$family"*.txt "$1/fonts/$(basename "$family")/"
+    done
+}
+
+build_linux() {
+    local img dir=$OUT/content/linux
+    img=$(image linux)
+    echo "== Linux: Steam Linux Runtime 3.0 SDK $SNIPER_VERSION, Rust $RUST_VERSION"
+    run "$img" cargo build --release --locked --features steam --target-dir "$WORK/linux"
+    rm -rf "$dir"
+    mkdir -p "$dir"
+    cp "$WORK/linux/release/hushfold" "$dir/"
+    cp "$(steam_api linux64/libsteam_api.so)" "$dir/"
+    extras "$dir"
+    # What it asks of the runtime: no glibc past sniper's 2.31, and the library beside it.
+    run "$img" sh -c "objdump -T $dir/hushfold | grep -o 'GLIBC_[0-9.]*' | sort -uV | tail -1;
+        readelf -d $dir/hushfold | grep -E 'NEEDED|RUNPATH' | sed 's/.*: //'" | tr '\n' ' ' |
+        sed 's/^/   needs: /; s/$/\n/'
+}
+
+build_windows() {
+    local img dir=$OUT/content/windows
+    img=$(image windows)
+    echo "== Windows: MinGW-w64, Rust $RUST_VERSION"
+    run "$img" cargo build --release --locked --features steam --target x86_64-pc-windows-gnu \
+        --target-dir "$WORK/windows"
+    rm -rf "$dir"
+    mkdir -p "$dir"
+    cp "$WORK/windows/x86_64-pc-windows-gnu/release/hushfold.exe" "$dir/"
+    cp "$(steam_api win64/steam_api64.dll)" "$dir/"
+    extras "$dir"
+    run "$img" sh -c "x86_64-w64-mingw32-objdump -p $dir/hushfold.exe | sed -n 's/^\s*DLL Name: //p'" |
+        tr '\n' ' ' | sed 's/^/   needs: /; s/$/\n/'
+}
+
+# The SteamPipe scripts, for the platforms built this time (a depot left out keeps the
+# build it had).
+scripts() {
+    local s=$OUT/scripts version rev
+    version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+    rev=$(git rev-parse --short HEAD)$(git diff --quiet HEAD -- || echo "+changes")
+    fill() {
+        sed -e "s|@APP_ID@|$APP_ID|g" -e "s|@DEPOT_LINUX@|$DEPOT_LINUX|g" \
+            -e "s|@DEPOT_WINDOWS@|$DEPOT_WINDOWS|g" -e "s|@PREVIEW@|$PREVIEW|g" \
+            -e "s|@DESC@|Hushfold $version ($rev)|g" "$1"
+    }
+    rm -rf "$s"
+    mkdir -p "$s" "$OUT/output"
+    fill steam/app_build.vdf.in > "$s/app_build_$APP_ID.vdf"
+    for p in linux windows; do
+        if [[ " ${PLATFORMS[*]} " == *" $p "* ]]; then
+            fill "steam/depot_build_$p.vdf.in" > "$s/depot_build_$p.vdf"
+        else
+            sed -i "/depot_build_$p.vdf/d" "$s/app_build_$APP_ID.vdf"
+        fi
+    done
+}
+
+for p in "${PLATFORMS[@]}"; do
+    "build_$p"
+done
+scripts
+
+echo
+echo "Laid out in $OUT (scripts/app_build_$APP_ID.vdf; preview: $PREVIEW)."
+[ "$APP_ID" = 480 ] &&
+    echo "Note: app 480 is Valve's test app; an upload needs Hushfold's own id in steam/ids.env."
+for d in "$DEPOT_LINUX" "$DEPOT_WINDOWS"; do
+    [[ $d =~ ^[0-9]+$ ]] || echo "Note: depot id \"$d\" is a placeholder; set it in steam/ids.env."
+done
+echo "To upload, with a Steamworks account that may build the app:"
+echo "  steamcmd +login <account> +run_app_build \"$ROOT/$OUT/scripts/app_build_$APP_ID.vdf\" +quit"
