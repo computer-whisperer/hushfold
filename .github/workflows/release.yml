@@ -16,8 +16,10 @@ jobs:
           - name: linux-x86_64
             # Oldest supported image, for broad glibc compatibility.
             os: ubuntu-22.04
+            target: x86_64-unknown-linux-gnu
           - name: windows-x86_64
             os: windows-latest
+            target: x86_64-pc-windows-msvc
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
@@ -26,13 +28,17 @@ jobs:
       - name: Install system dependencies
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y libasound2-dev libudev-dev pkg-config
+      # For THIRD-PARTY-LICENSES.txt; the version steam/build.sh uses.
+      - run: cargo install --locked cargo-about --version 0.9.3 --features cli
       - run: cargo build --release --locked
+      - name: Third-party licences
+        run: cargo about generate --locked --fail --target ${{ matrix.target }} -o THIRD-PARTY-LICENSES.txt about.hbs
       - name: Package (Linux)
         if: runner.os == 'Linux'
         run: |
           dir=hushfold-${GITHUB_REF_NAME}-${{ matrix.name }}
           mkdir "$dir"
-          cp target/release/hushfold README.md LICENSE-MIT LICENSE-APACHE "$dir"/
+          cp target/release/hushfold README.md LICENSE-MIT LICENSE-APACHE THIRD-PARTY-LICENSES.txt "$dir"/
           # Each built-in font's licence and source, by family.
           for family in assets/fonts/*/; do
             mkdir -p "$dir/fonts/$(basename "$family")"
@@ -46,7 +52,7 @@ jobs:
         run: |
           $dir = "hushfold-$env:GITHUB_REF_NAME-${{ matrix.name }}"
           New-Item -ItemType Directory $dir | Out-Null
-          Copy-Item target/release/hushfold.exe, README.md, LICENSE-MIT, LICENSE-APACHE $dir
+          Copy-Item target/release/hushfold.exe, README.md, LICENSE-MIT, LICENSE-APACHE, THIRD-PARTY-LICENSES.txt $dir
           # Each built-in font's licence and source, by family.
           Get-ChildItem assets/fonts -Directory | ForEach-Object {
             $to = Join-Path $dir "fonts/$($_.Name)"

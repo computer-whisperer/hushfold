@@ -1,0 +1,23 @@
+Third-party software in Hushfold
+================================
+
+Hushfold is built from the Rust crates listed below, each under the licence named
+with it (where a crate offers a choice, the one Hushfold takes). The Rust standard
+library, also built in, is used under the MIT licence; copyrights in the Rust project
+are retained by their contributors (https://www.rust-lang.org/policies/licenses).
+The licences of the typefaces Hushfold draws with are in the fonts folder beside
+this file.
+
+Licences
+--------
+{{#each overview}}
+{{{name}}}: {{count}} crate{{#unless (eq count 1)}}s{{/unless}}
+{{/each}}
+{{#each licenses}}
+
+================================================================================
+{{{name}}}, for {{#each used_by}}{{{crate.name}}} {{{crate.version}}}{{#unless @last}}, {{/unless}}{{/each}}
+--------------------------------------------------------------------------------
+
+{{{text}}}
+{{/each}}

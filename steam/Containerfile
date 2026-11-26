@@ -5,6 +5,12 @@ ARG SNIPER_VERSION
 
 FROM docker.io/library/rust:${RUST_VERSION}-trixie AS rust
 
+# cargo-about, for the notices of the crates built in (about.toml); not in the linux
+# image, as built here it needs a newer glibc than sniper's.
+FROM rust AS tools
+ARG ABOUT_VERSION
+RUN cargo install --locked cargo-about --version ${ABOUT_VERSION} --features cli
+
 # Linux: Valve's SDK for the Steam Linux Runtime 3.0 ("sniper"), the runtime Steam runs
 # the game in, on the Steam Deck as on the desktop. Built against its libraries (glibc
 # 2.31, ALSA, udev), the game finds them all there.
@@ -16,7 +22,7 @@ ENV RUSTUP_HOME=/usr/local/rustup \
 
 # Windows: MinGW-w64 (x86_64-pc-windows-gnu). Its own C runtime is linked in; the game
 # needs only Windows' own DLLs and steam_api64.dll.
-FROM rust AS windows
+FROM tools AS windows
 ARG RUST_VERSION
 RUN apt-get update \
     && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends gcc-mingw-w64-x86-64 \

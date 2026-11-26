@@ -1,0 +1,24 @@
+# cargo-about: the notices of the crates built into the game, THIRD-PARTY-LICENSES.txt
+# beside it in the Steam depots (steam/build.sh) and the GitHub releases (release.yml),
+# from about.hbs. The licences it may be built under, in the order they are chosen
+# from a crate's options.
+accepted = [
+    "MIT",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "Zlib",
+    "BSL-1.0",
+    "Unicode-3.0",
+    "0BSD",
+    "Unlicense",
+    "CC0-1.0",
+    # egui's own fonts, which the HUD falls back on.
+    "OFL-1.1",
+    "Ubuntu-font-1.0",
+]
+# Only what is built into the game: not the tests', nor build scripts' crates.
+ignore-dev-dependencies = true
+ignore-build-dependencies = true

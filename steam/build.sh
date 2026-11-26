@@ -7,7 +7,8 @@
 #                     with the ids in steam/ids.env
 #   output/           steamcmd's logs and cache, when it runs
 # Each is built with `--features steam` in a container (podman, or docker), and carries
-# the Steamworks library beside the game, and the licences of its code and fonts.
+# the Steamworks library beside the game, and the licences of its code and fonts, and
+# of the crates and runtime built into it (THIRD-PARTY-LICENSES.txt, by cargo-about).
 # Nothing is uploaded: the script ends with the steamcmd command that would.
 #
 #   steam/build.sh [-p] [linux] [windows]      (both platforms when none is named)
@@ -19,12 +20,14 @@ set -euo pipefail
 # A failure inside $(...) (an image that won't build) stops the script too.
 shopt -s inherit_errexit
 
-# One Rust for both platforms, and the sniper SDK built against (one of Valve's tags).
+# One Rust for both platforms, the sniper SDK built against (one of Valve's tags), and
+# the cargo-about the notices are made with (the release workflow's too).
 RUST_VERSION=1.100.0
 SNIPER_VERSION=3.0.20261021.266025
+ABOUT_VERSION=0.9.3
 
 usage() {
-    sed -n '2,17p' "$0" | sed 's/^# \{0,1\}//'
+    sed -n '2,18p' "$0" | sed 's/^# \{0,1\}//'
     exit 2
 }
 PREVIEW=0
@@ -58,13 +61,17 @@ DEPOT_WINDOWS=$(ids_get DEPOT_WINDOWS)
 
 ENGINE=${CONTAINER:-$(command -v podman > /dev/null && echo podman || echo docker)}
 
-# image <linux|windows>: the image to build in (made the first time, then reused).
+# image <linux|windows|tools>: the image to build in, or make the notices in (made the
+# first time, then reused).
 image() {
     local tag="hushfold-steam-$1:rust-$RUST_VERSION"
-    [ "$1" = linux ] && tag+="-sniper-$SNIPER_VERSION"
+    case $1 in
+        linux) tag+="-sniper-$SNIPER_VERSION" ;;
+        *) tag+="-about-$ABOUT_VERSION" ;;
+    esac
     "$ENGINE" build -q --target "$1" -t "$tag" -f steam/Containerfile \
         --build-arg RUST_VERSION="$RUST_VERSION" --build-arg SNIPER_VERSION="$SNIPER_VERSION" \
-        steam > /dev/null
+        --build-arg ABOUT_VERSION="$ABOUT_VERSION" steam > /dev/null
     echo "$tag"
 }
 
@@ -104,6 +111,20 @@ extras() {
     done
 }
 
+# notices <target> <dir>: THIRD-PARTY-LICENSES.txt, the licences of the crates built in
+# for that target (about.toml, about.hbs), made where cargo-about is.
+notices() {
+    local img
+    img=$(image tools)
+    run "$img" cargo about generate --locked --fail --features steam --target "$1" \
+        -o "$2/THIRD-PARTY-LICENSES.txt" about.hbs
+}
+
+# The section a notice adds to THIRD-PARTY-LICENSES.txt (as about.hbs sets them out).
+section() {
+    printf '\n%s\n%s\n%s\n\n' "$(printf '=%.0s' {1..80})" "$1" "$(printf -- '-%.0s' {1..80})"
+}
+
 build_linux() {
     local img api dir=$OUT/content/linux
     img=$(image linux)
@@ -114,6 +135,7 @@ build_linux() {
     mkdir -p "$dir"
     cp "$WORK/linux/release/hushfold" "$api" "$dir/"
     extras "$dir"
+    notices x86_64-unknown-linux-gnu "$dir"
     # What it asks of the runtime: no glibc past sniper's 2.31, and the library beside it.
     run "$img" sh -c "objdump -T $dir/hushfold | grep -o 'GLIBC_[0-9.]*' | sort -uV | tail -1;
         readelf -d $dir/hushfold | grep -E 'NEEDED|RUNPATH' | sed 's/.*: //'" | tr '\n' ' ' |
@@ -131,6 +153,13 @@ build_windows() {
     mkdir -p "$dir"
     cp "$WORK/windows/x86_64-pc-windows-gnu/release/hushfold.exe" "$api" "$dir/"
     extras "$dir"
+    notices x86_64-pc-windows-gnu "$dir"
+    # MinGW-w64's runtime, built into the exe: its package's copyright file, whole.
+    {
+        section "MinGW-w64 runtime, built into hushfold.exe (Debian's copyright file for it;
+much of it covers headers, which are not built in)"
+        run "$img" cat /usr/share/doc/mingw-w64-x86-64-dev/copyright
+    } >> "$dir/THIRD-PARTY-LICENSES.txt"
     run "$img" sh -c "x86_64-w64-mingw32-objdump -p $dir/hushfold.exe | sed -n 's/^\s*DLL Name: //p'" |
         tr '\n' ' ' | sed 's/^/   needs: /; s/$/\n/'
 }

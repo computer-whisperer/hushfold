@@ -299,7 +299,8 @@ link Steam at all.
   (podman or docker) and lays them out for SteamPipe in `target/steampipe`: Linux
   built in Valve's SDK for the Steam Linux Runtime 3.0 (sniper), the runtime Steam
   runs it in, on the Steam Deck too; Windows with MinGW-w64; each with the Steamworks
-  library beside the game; and the app's and depots' build scripts, from
+  library beside the game and its `THIRD-PARTY-LICENSES.txt` (the Windows one also
+  gives MinGW-w64's runtime, built in there); and the app's and depots' build scripts, from
   `steam/*.vdf.in`. It uploads nothing: it ends with the `steamcmd` command that
   would (`-p` makes that a preview, which uploads nothing either).
 
@@ -326,6 +327,11 @@ same each time) and none of it by hand:
 
 Licensed under either of [Apache License, Version 2.0](LICENSE-APACHE) or
 [MIT license](LICENSE-MIT) at your option.
+
+The crates built into the game, and their licences, are listed in the
+`THIRD-PARTY-LICENSES.txt` that release builds carry, made by
+[cargo-about](https://github.com/EmbarkStudios/cargo-about) from `about.toml` and
+`about.hbs` (`cargo about generate about.hbs`).
 
 The fonts built into the game are each under the SIL Open Font License 1.1; each
 family's licence and where it came from are in `assets/fonts/<Family>/` (and in
