@@ -280,7 +280,6 @@ pub struct StoppedClock {
 }
 
 /// Where a department's books are shelved: a rectangle of one level (the Hall's
-/// rooms are its wings), and the doorway into it./// Where a department's books are shelved: a rectangle of one level (the Hall's
 /// rooms are its wings), and the doorway into it.
 pub struct Room {
     pub level: usize,
