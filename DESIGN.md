@@ -665,7 +665,8 @@ semi-physics rather than rigid bodies (see SCALING.md for why):
   to read against the aim tip; a shelf's tip gives its key range as its label
   does.
 - Tab: Grimoire (upgrades). Shift: hurry.
-- F9: cheats for trying late-game situations (`game/cheats.rs`): lumens, every
+- F9 (not in Steam builds, which earn achievements; scripted runs' `cheat` works in
+  any): cheats for trying late-game situations (`game/cheats.rs`): lumens, every
   skill, lifting veils (until the next load, since veil states follow from what
   is shelved), shelving the library to a fraction (open departments first, then
   those whose veils that lifts; books are credited as if filed, without the

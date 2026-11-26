@@ -38,6 +38,9 @@ use winit::keyboard::{KeyCode, PhysicalKey};
 use winit::window::{CursorGrabMode, Fullscreen, Window, WindowId};
 
 const MOUSE_SENS: f32 = 0.0022;
+/// The cheat window on F9: not in Steam's builds, where achievements are earned (a
+/// scripted run's `cheat` and `screen cheats` work in any build).
+const CHEAT_KEY: bool = !cfg!(feature = "steam");
 const AUTOSAVE_SECS: f32 = 20.0;
 
 struct Running {
@@ -302,7 +305,7 @@ impl Running {
         }
         match code {
             KeyCode::Tab => self.grimoire(),
-            KeyCode::F9 => match self.hud.screen {
+            KeyCode::F9 if CHEAT_KEY => match self.hud.screen {
                 Screen::Play | Screen::Grimoire => self.show(Screen::Cheats),
                 Screen::Cheats => self.show(Screen::Play),
                 _ => {}
@@ -342,7 +345,7 @@ impl Running {
             KeyCode::KeyQ => self.input.cycle -= 1,
             KeyCode::KeyE => self.input.cycle += 1,
             KeyCode::Space => self.input.jump = true,
-            KeyCode::F12 => {
+            code if code == controls::SCREENSHOT.0 => {
                 let dir = platform::screenshot_dir();
                 let _ = std::fs::create_dir_all(&dir);
                 let stamp = std::time::SystemTime::now()
@@ -483,8 +486,8 @@ impl Running {
             egui_textures: &out.textures_delta,
             pixels_per_point: out.pixels_per_point,
         });
-        // Say where an F12 screenshot went (not a scripted one's: the note would be in
-        // the next shot).
+        // Say where a screenshot key's shot went (not a scripted one's: the note would
+        // be in the next shot).
         if let Some(shot) = shot
             && !self.scripted
         {

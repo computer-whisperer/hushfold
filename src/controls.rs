@@ -4,6 +4,14 @@
 //! a hint given while the player was on the keyboard reads right once they take up a
 //! pad.
 
+/// The game's own screenshot key, and its name: F12, but F2 in Steam's builds, where
+/// F12 is Steam's screenshot key.
+pub const SCREENSHOT: (winit::keyboard::KeyCode, &str) = if cfg!(feature = "steam") {
+    (winit::keyboard::KeyCode::F2, "F2")
+} else {
+    (winit::keyboard::KeyCode::F12, "F12")
+};
+
 /// Whose names the prompts give.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Prompts {
@@ -177,7 +185,7 @@ impl Prompts {
                 ("M", "music on or off"),
                 ("F3", "frame rate"),
                 ("F11", "fullscreen"),
-                ("F12", "screenshot"),
+                (SCREENSHOT.1, "screenshot"),
             ]);
         }
         rows.push((n(Act::Pause), "pause"));

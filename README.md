@@ -41,9 +41,9 @@ On Linux, building needs the ALSA and udev headers (`libasound2-dev` and
 | Tab | the Grimoire (upgrades) |
 | M | music on/off (remembered) |
 | F3 | frame rate and timings (remembered) |
-| F9 | cheats, for trying late-game situations: lumens, every skill, lifting veils, shelving the library to a fraction, going to any room |
+| F9 | cheats, for trying late-game situations: lumens, every skill, lifting veils, shelving the library to a fraction, going to any room (not in Steam builds, which earn achievements) |
 | F11 | fullscreen (remembered) |
-| F12 | screenshot to `~/Pictures` (`%USERPROFILE%\Pictures` on Windows); a note says where it went |
+| F12 | screenshot to `~/Pictures` (`%USERPROFILE%\Pictures` on Windows); a note says where it went. In Steam builds it is F2, as F12 is Steam's own screenshot key |
 | Esc | pause: resume, settings, save and return to the title screen, or save and quit |
 
 A gamepad plays it all, menus too (Xbox names; PlayStation and Nintendo pads are
