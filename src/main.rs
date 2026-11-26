@@ -1,6 +1,9 @@
 // Release builds on Windows run without a console window.
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
+// Only Steam's builds unlock them (and the tests check them).
+#[cfg(any(feature = "steam", test))]
+mod achievements;
 mod audio;
 mod catalog;
 mod controls;

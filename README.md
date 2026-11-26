@@ -286,10 +286,13 @@ link Steam at all.
 - The game starts Steam before its window (`src/steam.rs`). With Steam not running, or
   with `HUSHFOLD_STEAM=0`, it plays as it always has. Scripted runs start it only with
   `HUSHFOLD_STEAM=1`, as their cheats would unlock achievements on the account.
-- Steam's overlay pauses play. Achievements are unlocked from what a game has done,
-  checked every two seconds (`ACHIEVEMENTS` in `src/steam.rs`, empty until the list
-  is settled), so a save played without Steam unlocks what it earned the next time it
-  is played with it.
+- Steam's overlay pauses play. The 24 achievements (`src/achievements.rs`: first book,
+  series and category home; the Hall's East Wing opened and the Hall finished; each
+  room and storey of the Great Library and all of it; a first familiar, Deeper Arms at
+  its last level, every skill a library offers) are read from the game as it stands,
+  every two seconds, so a save played without Steam unlocks what it earned the next
+  time it is played with it. Their API names, display names and descriptions are in
+  that file, to be registered in Steamworks. Steam builds have no cheat window.
 - Saves for Steam Cloud: `saves/*.json` in the data directory (`%APPDATA%\hushfold`
   on Windows, `$XDG_DATA_HOME/hushfold` on Linux), and `settings.json` beside it.
 - `steam/build.sh [-p] [linux] [windows]` makes both release builds in containers

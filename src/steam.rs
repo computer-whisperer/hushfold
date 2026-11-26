@@ -21,6 +21,7 @@ pub use without::Steam;
 #[cfg(feature = "steam")]
 mod with {
     use super::*;
+    use crate::achievements::ACHIEVEMENTS;
     use steamworks::{CallbackResult, Client};
 
     /// The app the game is built for (480, Valve's Spacewar, until Hushfold has one).
@@ -29,17 +30,9 @@ mod with {
         Err(_) => panic!("steam/ids.env: APP_ID is not a number"),
     };
 
-    /// How often the achievements are checked against the game, in seconds.
+    /// How often the achievements (`achievements.rs`) are checked against the game, in
+    /// seconds.
     const SYNC_SECS: f32 = 2.0;
-
-    /// Whether a game has earned an achievement.
-    type Earned = fn(&Game) -> bool;
-
-    /// The achievements, by their API names in Steamworks, each with whether a game has
-    /// earned it. Earned is read from the game as it stands, as its celebrations are, so
-    /// a save played before Steam, or while Steam was away, unlocks what it earned when
-    /// next played with it. None yet: the list is still to be settled.
-    const ACHIEVEMENTS: &[(&str, Earned)] = &[];
 
     #[derive(Default)]
     pub struct Steam {
@@ -76,8 +69,8 @@ mod with {
         fn sync(&mut self, client: &Client, game: &Game) {
             let stats = client.user_stats();
             let mut set = Vec::new();
-            for (i, &(name, earned)) in ACHIEVEMENTS.iter().enumerate() {
-                if self.told[i] || !earned(game) {
+            for (i, &(name, goal)) in ACHIEVEMENTS.iter().enumerate() {
+                if self.told[i] || !goal.earned(game) {
                     continue;
                 }
                 match stats.achievement(name).set() {
